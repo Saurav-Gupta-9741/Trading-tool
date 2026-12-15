@@ -79,9 +79,7 @@ def main(argv=None):
     elif a.cmd == "download":
         from ce.data import store
 
-        syms = (ROOT / "data" / "nifty100_symbols.txt")
-        fb = syms.read_text().split() if syms.exists() else None
-        store.save(store.build_real(fallback_symbols=fb), "real")
+        store.save(store.build_real(fallback_symbols=store.fallback_symbols() or None), "real")
     elif a.cmd == "backtest":
         from ce.data import store
 

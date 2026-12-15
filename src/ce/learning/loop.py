@@ -30,6 +30,7 @@ from ce.learning.decay import DecayState
 from ce.ledger.ledger import Ledger
 from ce.models import lgbm
 from ce.models.paths import path_check
+from ce.risk.filters import results_blackout
 
 log = logging.getLogger(__name__)
 VOTING = ["paths", "lookalike", "llm_judge", "smart_money", "cross_market"]
@@ -174,7 +175,8 @@ def track_record(ledger: Ledger, level: str = "HIGH") -> tuple[float | None, int
 
 
 def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Settings, ledger: Ledger,
-                as_of: pd.Timestamp | None = None, log_it: bool = True) -> pd.DataFrame:
+                as_of: pd.Timestamp | None = None, log_it: bool = True,
+                results_calendar: pd.DataFrame | None = None) -> pd.DataFrame:
     as_of = as_of or panel["date"].max()
     today = panel[(panel["date"] == as_of) & panel["in_universe"] & panel["atr"].notna()].copy()
     if today.empty:
@@ -194,6 +196,11 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
     today["n_active"] = n_active
     today["level"] = ck.signal_levels(today["prob"].to_numpy(), today["agree"].to_numpy(), n_active, lm.thr_high,
                                       lm.thr_low, s.high_frac, s.low_frac, today["candidate"].to_numpy(bool))
+    # results blackout: a HIGH or LOW signal becomes NO TRADE when results are due within N trading days
+    today["level_model"] = today["level"]
+    today["results_due_soon"] = results_blackout(today, results_calendar, s.results_blackout_days)
+    today.loc[today["results_due_soon"] & today["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
+    vix = today["vix_pct"] if "vix_pct" in today else pd.Series(np.nan, index=today.index)
     mid, lo, hi = lm.price_range.interval(today[lm.cols])
     hit, n_hit = track_record(ledger)
     cards = []
@@ -209,6 +216,8 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
                 "holding_days": f"{max(1, int(lm.median_hold * 0.6))}-{s.horizon} trading days",
                 "atr": round(float(r["atr"]), 4),
                 "votes": {k: int(r[f"v_{k}"]) for k in VOTING}, "why": explain(r),
+                "level_before_filters": r["level_model"], "results_due_soon": bool(r["results_due_soon"]),
+                "vix_pause": bool(np.isfinite(vix.loc[i]) and vix.loc[i] > s.vix_pause_pct),
                 "track_record_high": {"hit_rate": hit, "n": n_hit}, "model_trained_until": lm.trained_on_until,
                 "disclaimer": DISCLAIMER}
         if log_it:

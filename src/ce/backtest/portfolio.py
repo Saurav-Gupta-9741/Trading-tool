@@ -10,6 +10,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from ce.risk.filters import results_blackout
+
 
 def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), results_calendar: pd.DataFrame | None = None,
              cost: float | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -18,13 +20,7 @@ def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), r
     cost = s.cost_round_trip if cost is None else cost
     sig = signals[signals["level"].isin(levels)].copy()
     if results_calendar is not None and len(results_calendar):
-        rc = results_calendar.copy()
-        rc["date"] = pd.to_datetime(rc["date"])
-        merged = sig.merge(rc.rename(columns={"date": "res_date"}), on="symbol", how="left")
-        dd = (merged["res_date"] - merged["date"]).dt.days
-        near = merged[(dd >= 0) & (dd <= 3)][["symbol", "date"]].drop_duplicates()
-        sig = sig.merge(near.assign(_skip=1), on=["symbol", "date"], how="left")
-        sig = sig[sig["_skip"].isna()].drop(columns="_skip")
+        sig = sig[~results_blackout(sig, results_calendar, getattr(s, "results_blackout_days", 2))]
     sig = sig.sort_values(["entry_date", "prob"], ascending=[True, False])
     by_day = {d: g for d, g in sig.groupby("entry_date")}
     dates = closes.index[(closes.index >= signals["date"].min()) & (closes.index <= signals["exit_date"].max())]

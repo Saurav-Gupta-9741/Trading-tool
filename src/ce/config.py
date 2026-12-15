@@ -70,6 +70,7 @@ class Settings:
     max_positions: int = 8
     max_per_sector: int = 2
     vix_pause_pct: float = 0.90
+    results_blackout_days: int = 2   # no new signal when results are due within this many trading days
 
     # --- switches (off until keys / budget are supplied)
     use_kronos: bool = os.getenv("CE_USE_KRONOS", "0") == "1"

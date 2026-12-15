@@ -26,7 +26,10 @@ The original build plan was reviewed first; the changes and the reasons are in [
 5. **Signal**: HIGH needs calibrated odds above break-even + 10 pts and 5 of 6 active checks agreeing (thresholds scale
    with how many checks are switched on). LOW is above break-even with 3 of 6.
 6. **Risk**: 1% of capital at risk per trade, max 8 positions, max 2 per sector, pause when VIX is above its 90th
-   percentile, skip 2 days before results (needs the results calendar).
+   percentile. A HIGH or LOW signal becomes NO TRADE when the company's results are due on the decision day or
+   within the next 2 trading days (`risk/filters.py`); the card keeps the model's original level so the ledger shows
+   what was skipped. The NSE results calendar is downloaded with the prices. Results board meetings must be announced
+   at least two working days ahead, so this window uses only dates that were public at decision time.
 7. **Learning loop**: resolve outcomes nightly, weekly metrics, pre-registered monthly retrain, a beta-binomial test that
    drops a check whose live hit rate is credibly 5+ points below its backtest (and restores it if it recovers), and a
    post-mortem on every wrong HIGH signal. All of it is logged in the ledger.
@@ -41,9 +44,10 @@ The original build plan was reviewed first; the changes and the reasons are in [
 | Last 12 months locked | `research_mask` + `HoldoutViolation`; `ce final-check` runs once and is recorded in the ledger |
 | Append-only ledger | `ledger/ledger.py` (hash chain); `tests/test_ledger.py` catches edits, deletions, reordering |
 | No real money / orders / F&O / intraday | there is no broker code at all |
-| Wording | cards show odds and the disclaimer; no "guaranteed", "sure shot" or "buy now" |
+| Wording | cards show odds and the disclaimer; model-written text containing "guaranteed", "sure shot", "buy now" and similar is thrown away and the template is used (`llm/explain.py`, `tests/test_llm.py`) |
 | Secrets only in `.env` | `.env` is git-ignored; see `.env.example` |
 | One heavy job at a time | `jobs/nightly.py` lock file |
+| Risk limits (1% risk, 8 positions, 2 per sector, VIX pause, results blackout) | `backtest/portfolio.py`, `risk/`; `tests/test_risk.py` |
 | Free data is personal-use only | a public product needs a licensed data vendor and SEBI registration first |
 
 ## Run it on your laptop
@@ -53,7 +57,7 @@ Needs Python 3.11 and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv venv --python 3.11 && source .venv/bin/activate
 uv pip install -e ".[dev,data,app]"
-pytest -q                      # 26 tests, about a minute
+pytest -q                      # 60 tests, about a minute and a half ("-m 'not slow'" skips the engine runs)
 ce demo                        # synthetic markets end to end, writes reports/*.html
 ce download                    # NSE bhavcopy + corporate actions + yfinance macro (first run takes a while)
 ce backtest --source real      # walk-forward backtest, holdout locked
@@ -68,6 +72,9 @@ changing the system.
 
 Optional modules (all off by default, see `.env.example`): `CE_USE_LLM=1` with an API key, `CE_USE_KRONOS=1` with a
 Kronos clone, `CE_USE_CHRONOS=1`. Install the extras with `uv pip install -e ".[llm,foundation]"`.
+
+Sectors come from `config/nifty100_sectors.csv` (or `data/sectors.csv` if you add one). It was written from memory
+as of 2025, so check it against NSE's official constituent list before relying on the sector cap.
 
 ## Layout
 
@@ -84,7 +91,9 @@ src/ce/ledger      hash-chained prediction ledger
 src/ce/learning    nightly learning loop, decay test
 src/ce/jobs        nightly job and replay
 src/ce/app         Streamlit dashboard
-tests/             leakage canary, look-ahead, labels, walk-forward, costs, ledger, components
+config/            Nifty 100 sector map (verify against NSE's list; see config/README.md)
+tests/             leakage canary, look-ahead, labels, walk-forward, costs, ledger, risk limits, nightly loop,
+                   AI layer with a stand-in client, dashboard, holdout guard
 ```
 
 ## Licences of what it uses

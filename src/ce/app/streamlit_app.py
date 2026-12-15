@@ -30,6 +30,11 @@ with tab_cards:
                 b.metric("Stop", f"{c['stop']:.1f}")
                 d.metric("Target", f"{c['target']:.1f}")
                 st.write("**Why:** " + (" ".join(c["why"]) if isinstance(c.get("why"), list) else str(c.get("why", ""))))
+                if c.get("results_due_soon"):
+                    st.warning(f"Results are due within {SETTINGS.results_blackout_days} trading days, so this "
+                               f"{c.get('level_before_filters', 'signal')} signal is shown as NO TRADE.")
+                if c.get("vix_pause"):
+                    st.warning("Market volatility is high: the paper portfolio takes no new entries today.")
                 st.json({k: c[k] for k in ("votes", "range_20d_80pct", "holding_days", "track_record_high", "model_trained_until") if k in c})
 
 with tab_bt:

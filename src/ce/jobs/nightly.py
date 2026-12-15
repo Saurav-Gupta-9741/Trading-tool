@@ -41,7 +41,8 @@ def card_text(c: dict) -> str:
             f"Entry zone: {c['entry_zone'][0]:,.2f}-{c['entry_zone'][1]:,.2f}   Stop: {c['stop']:,.2f}   "
             f"Target: {c['target']:,.2f}   20-day range (80%): {c['range_20d_80pct'][0]:,.2f}-{c['range_20d_80pct'][1]:,.2f}\n"
             f"Typical holding time: {c['holding_days']}\nWhy: {c['why']}\n"
-            f"Track record of HIGH signals so far: "
+            + ("Note: market volatility is high, so the paper portfolio takes no new entries today.\n" if c.get("vix_pause") else "")
+            + "Track record of HIGH signals so far: "
             + (f"{c['track_record_high']['hit_rate']:.0%} (n={c['track_record_high']['n']})" if c['track_record_high']['n'] else "none resolved yet")
             + f"\n{DISCLAIMER}\n")
 
@@ -55,10 +56,12 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
     n_res = loop.resolve(ledger, prices, s)
     drops = loop.apply_decay(ledger, lm, str(as_of.date()))
     n_pm = loop.postmortems(ledger, s.use_llm)
-    cards = loop.predict_day(panel[panel["date"] <= as_of], lm, prices, s, ledger, as_of)
+    cards = loop.predict_day(panel[panel["date"] <= as_of], lm, prices, s, ledger, as_of,
+                             results_calendar=data.get("results_calendar"))
     summary = {"as_of": str(as_of.date()), "resolved": n_res, "decay_events": drops, "postmortems": n_pm,
                "cards": len(cards), "high": int((cards["level"] == "HIGH").sum()) if len(cards) else 0,
-               "low": int((cards["level"] == "LOW").sum()) if len(cards) else 0}
+               "low": int((cards["level"] == "LOW").sum()) if len(cards) else 0,
+               "skipped_for_results": int(((cards["level_before_filters"] != cards["level"])).sum()) if len(cards) else 0}
     if out_dir is not None and len(cards):
         out_dir.mkdir(parents=True, exist_ok=True)
         recs = cards.to_dict("records")
