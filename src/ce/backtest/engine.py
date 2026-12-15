@@ -18,6 +18,7 @@ from ce.config import Settings
 from ce.confidence import checks as ck
 from ce.confidence.conformal import PriceRange
 from ce.confidence.lookalike import LookalikeIndex, add_shape, emb_cols
+from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, resolved_before, tune
 from ce.confidence.scoring import STACK_COLS, Stacker, logit, thresholds
 from ce.data.clean import point_in_time_universe
 from ce.features.technical import FEATURES, build_features
@@ -30,12 +31,32 @@ log = logging.getLogger(__name__)
 VOTING = ["paths", "lookalike", "llm_judge", "smart_money", "cross_market"]
 
 
+def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max_gap: float) -> pd.DataFrame:
+    """Blank the outcome of any trade whose 20-day window crosses an overnight jump larger than ``max_gap`` (log)
+    that no corporate action explains. In large stocks such a jump is almost always a missed split or bonus or a
+    bad print, and scoring a trade across it would invent a huge win or loss."""
+    p = prices[["symbol", "date", "open", "close"]].sort_values(["symbol", "date"]).reset_index(drop=True)
+    gap = np.log(p["open"] / p.groupby("symbol")["close"].shift(1)).abs() > max_gap
+    # a row's trade spans days t+1..t+horizon: look forward over that window
+    fwd = (gap[::-1].groupby(p["symbol"][::-1]).rolling(horizon, min_periods=1).max()
+           .reset_index(level=0, drop=True).sort_index())
+    bad = fwd.groupby(p["symbol"]).shift(-1).fillna(0).astype(bool)
+    keyed = pd.Series(bad.to_numpy(), index=pd.MultiIndex.from_frame(p[["symbol", "date"]]))
+    m = keyed.reindex(pd.MultiIndex.from_frame(labs[["symbol", "date"]])).fillna(False).to_numpy(bool)
+    out = labs.copy()
+    for c in ("label", "r_mult", "ret_net", "fwd_ret"):
+        if c in out:
+            out.loc[m, c] = np.nan
+    return out
+
+
 def build_panel(data: dict, s: Settings) -> pd.DataFrame:
     prices = data["prices"]
     feats = build_features(prices, data["index"], data.get("macro"), data.get("sectors"), data.get("meta"),
                            s.atr_window)
     feats = add_shape(feats)
     labs = label_panel(prices, feats, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip)
+    labs = drop_bad_windows(prices, labs, s.horizon, s.max_overnight_gap)
     uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history)
     df = feats.merge(labs, on=["symbol", "date"], how="left").merge(uni, on=["symbol", "date"], how="left")
     df["in_universe"] = df["in_universe"].fillna(False).astype(bool)
@@ -125,6 +146,7 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
     active_llm = 1.0 if s.use_llm else 0.0
     out, finfo, imp = [], [], None
     prev_test: pd.DataFrame | None = None
+    history: list[pd.DataFrame] = []   # out-of-sample rows of earlier folds, for learning the signal rules
     X_cols = [c for c in FEATURES if c in df.columns]
     for f in folds:
         train, test = df.loc[f.train_idx], df.loc[f.test_idx].copy()
@@ -152,31 +174,58 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
                 if m.sum() >= 30:
                     decay.backtest_rate[c] = float(cal.loc[m, "label"].mean())
         if prev_test is not None:
+            # only outcomes already resolved before this fold starts (no look-ahead into the last 20 days)
+            prev_res = resolved_before(prev_test, f.test_start, tdays, s.horizon)
             for c in VOTING:
-                m = prev_test[f"v_{c}"] == 1
-                decay.evaluate(c, int(prev_test.loc[m, "label"].sum()), int(m.sum()), f.test_start.date())
+                m = prev_res[f"v_{c}"] == 1
+                decay.evaluate(c, int(prev_res.loc[m, "label"].sum()), int(m.sum()), f.test_start.date())
         active = {c: (0.0 if c in decay.dropped else 1.0) for c in VOTING}
         active["llm_judge"] = active_llm * active["llm_judge"]
         n_active = int(sum(v > 0 for v in active.values()))
 
         st = Stacker(active).fit(cal)
         cal_prob = st.prob(cal)
-        test["prob"] = st.prob(test)
+        test["prob_raw"] = st.prob(test)
+        test["prob"] = test["prob_raw"]
+        # keep the odds honest: re-map them to the hit rates of past resolved signals (no look-ahead)
+        past_all = resolved_before(pd.concat(history, ignore_index=True) if history else None, f.test_start, tdays, s.horizon)
+        recal = Recalibrator(s.recalibrate_min_n)
+        if past_all is not None and len(past_all):
+            pc_ = past_all[past_all["candidate"].astype(bool)]
+            recal.fit(pc_["prob_raw"].to_numpy(float), pc_["label"].to_numpy(float))
+        test["prob"] = recal.transform(test["prob_raw"].to_numpy(float))
         thr_low, thr_high, be = thresholds(cal, cal_prob, s.target_precision)
         agree = sum((test[f"v_{c}"] == 1).astype(int) * (active[c] > 0) for c in VOTING)
         test["agree"], test["n_active"] = agree.to_numpy(), n_active
+        rules = Rules(thr_high - be, s.high_frac, s.low_frac, "settings", 0)
+        if s.tune_levels:
+            past = resolved_before(pd.concat(history, ignore_index=True) if history else None, f.test_start, tdays, s.horizon)
+            if past is not None and len(past):
+                past = past[past["date"] >= tdays[max(0, tdays.searchsorted(f.test_start) - s.tune_lookback_days)]]
+            if past is not None and len(past):
+                past = past.assign(prob=recal.transform(past["prob_raw"].to_numpy(float)))
+            pool = past
+            if past is None or past["candidate"].sum() < 4 * s.tune_min_signals:
+                cal_pool = cal.assign(prob=recal.transform(cal_prob), prob_raw=cal_prob, n_active=n_active,
+                                      agree=sum((cal[f"v_{c}"] == 1).astype(int) * (active[c] > 0) for c in VOTING))[POOL_COLS]
+                pool = pd.concat([x for x in (past, cal_pool) if x is not None and len(x)], ignore_index=True)
+            rules = tune(pool, be, s)
+            if s.target_precision is None:
+                thr_high = be + rules.margin
         test["level"] = ck.signal_levels(test["prob"].to_numpy(), test["agree"].to_numpy(), n_active, thr_high,
-                                         thr_low, s.high_frac, s.low_frac, test["candidate"].to_numpy(bool))
+                                         thr_low, rules.high_frac, rules.low_frac, test["candidate"].to_numpy(bool))
+        test.loc[~in_regime(test, rules.regime) & test["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
         pr = PriceRange(0.8).fit(fit[X_cols], fit["fwd_ret"], cal[X_cols], cal["fwd_ret"], s.seed)
         mid, lo, hi = pr.interval(test[X_cols])
         test["fwd_mid"], test["fwd_lo"], test["fwd_hi"] = mid, lo, hi
         test["fold"] = f.k
         out.append(test)
+        history.append(test[POOL_COLS])
         prev_test = test
         finfo.append({"fold": f.k, "test_start": str(f.test_start.date()), "test_end": str(f.test_end.date()),
                       "n_train": len(train), "n_test": len(test), "base_rate": base, "thr_low": thr_low,
                       "thr_high": thr_high, "breakeven": be, "n_active": n_active,
-                      "dropped": sorted(decay.dropped), "weights": st.weights(),
+                      "dropped": sorted(decay.dropped), "weights": st.weights(), "rules": rules.as_dict(), "recalibrated": recal.cal is not None,
                       "n_high": int((test["level"] == "HIGH").sum()), "n_low": int((test["level"] == "LOW").sum()),
                       "hit_high": float(test.loc[test["level"] == "HIGH", "label"].mean()) if (test["level"] == "HIGH").any() else None})
         log.info("fold %s %s..%s high=%s", f.k, f.test_start.date(), f.test_end.date(), finfo[-1]["n_high"])

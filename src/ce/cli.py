@@ -30,7 +30,11 @@ def main(argv=None):
     d = sub.add_parser("demo", help="synthetic end-to-end run: backtests (null + planted) and a replay of the nightly loop")
     d.add_argument("--days", type=int, default=60)
     d.add_argument("--stocks", type=int, default=120)
-    sub.add_parser("download", help="download NSE bhavcopy (+ yfinance macro) into data/clean/real")
+    dl = sub.add_parser("download", help="download NSE bhavcopy (+ yfinance macro) into data/clean/real, or load a "
+                                         "local folder of NSE full-bhavcopy files with --mirror into data/clean/nse_mirror")
+    dl.add_argument("--mirror", default=None, help="folder of sec_bhavdata_full_*.csv files (e.g. a git clone)")
+    dl.add_argument("--start", default="2010-01-01")
+    dl.add_argument("--top", type=int, default=150, help="keep stocks that ranked in the top N by traded value")
     b = sub.add_parser("backtest", help="walk-forward backtest with the locked holdout")
     b.add_argument("--source", default="real")
     b.add_argument("--cost", type=float, default=None)
@@ -38,6 +42,8 @@ def main(argv=None):
     n = sub.add_parser("nightly", help="nightly run: resolve, learn, predict, log")
     n.add_argument("--source", default="real")
     n.add_argument("--download", action="store_true")
+    pg = sub.add_parser("page", help="rebuild the simple phone page reports/today.html from the latest cards and backtest")
+    pg.add_argument("--source", default="real")
     sub.add_parser("verify-ledger")
     sub.add_parser("weekly")
     f = sub.add_parser("final-check", help="ONE-TIME evaluation on the locked 12-month holdout")
@@ -79,7 +85,15 @@ def main(argv=None):
     elif a.cmd == "download":
         from ce.data import store
 
-        store.save(store.build_real(fallback_symbols=store.fallback_symbols() or None), "real")
+        if a.mirror:
+            from ce.data import bhav_mirror
+
+            d = bhav_mirror.build(Path(a.mirror), start=a.start, top=a.top)
+            info = d.pop("_info", {})
+            store.save(d, "nse_mirror")
+            print(json.dumps(info, indent=1, default=str))
+        else:
+            store.save(store.build_real(fallback_symbols=store.fallback_symbols() or None), "real")
     elif a.cmd == "backtest":
         from ce.data import store
 
@@ -92,6 +106,10 @@ def main(argv=None):
         from ce.jobs.nightly import nightly
 
         print(json.dumps(nightly(a.source, s, a.download), indent=1, default=str))
+    elif a.cmd == "page":
+        from ce.jobs.nightly import write_page
+
+        print(write_page(s, a.source))
     elif a.cmd == "verify-ledger":
         from ce.ledger.ledger import Ledger
 

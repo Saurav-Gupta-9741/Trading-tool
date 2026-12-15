@@ -44,6 +44,10 @@ def test_nightly_loop_end_to_end(small_market, setup):
         assert c["disclaimer"] and "not investment advice" in c["disclaimer"].lower()
     txt = (s.reports_dir / "cards" / f"cards_{days[-1].date()}.txt").read_text().lower()
     assert not any(w in txt for w in ("guaranteed", "sure shot", "buy now"))
+    # A rerun of the same day adds no second set of predictions.
+    n_pred = sum(1 for _ in ledger.events("prediction"))
+    again = nightly.run_once(small_market, panel, s, ledger, days[-1], s.reports_dir / "cards")
+    assert again.get("already_predicted") and sum(1 for _ in ledger.events("prediction")) == n_pred
 
 
 def test_results_blackout_on_cards(small_market, setup):

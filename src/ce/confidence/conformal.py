@@ -1,6 +1,6 @@
 """Check #7: honest probabilities and price ranges.
 
-* Probability calibration (what "70%" means): isotonic regression fit ONLY on earlier, out-of-sample predictions.
+* Probability calibration (what "70%" means): Platt scaling (smooth; isotonic optional) fit ONLY on earlier, out-of-sample predictions.
 * Price range (target range on the card): MAPIE split-conformal interval around a forward-return regressor, also fit
   only on the earlier calibration block. Coverage is measured on the test block and reported.
 """
@@ -12,22 +12,52 @@ from sklearn.isotonic import IsotonicRegression
 
 
 class ProbCalibrator:
-    def __init__(self, min_samples: int = 300):
+    """Monotone map from a model score to honest odds, fit only on earlier out-of-sample outcomes.
+
+    Default is Platt scaling (a one-input logistic curve): smooth, so two different stocks never get the same odds
+    just because they fell on one step, and steady with a few hundred outcomes. ``method="isotonic"`` is kept for
+    comparison."""
+
+    def __init__(self, min_samples: int = 300, method: str = "platt"):
         self.min_samples = min_samples
+        self.method = method
         self.iso: IsotonicRegression | None = None
+        self.lr = None
+        self._prob_input = False
+
+    def _x(self, score: np.ndarray) -> np.ndarray:
+        s = np.asarray(score, float)
+        if self._prob_input:
+            s = np.clip(s, 1e-4, 1 - 1e-4)
+            s = np.log(s / (1 - s))
+        return s.reshape(-1, 1)
 
     def fit(self, score: np.ndarray, y: np.ndarray) -> "ProbCalibrator":
+        score, y = np.asarray(score, float), np.asarray(y, float)
         ok = np.isfinite(score) & np.isfinite(y)
-        if ok.sum() >= self.min_samples:
+        if ok.sum() < self.min_samples or len(np.unique(y[ok])) < 2:
+            return self
+        if self.method == "isotonic":
             self.iso = IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0).fit(score[ok], y[ok])
+        else:
+            from sklearn.linear_model import LogisticRegression
+
+            self._prob_input = bool(score[ok].min() >= 0 and score[ok].max() <= 1)
+            self.lr = LogisticRegression(C=1e4, max_iter=1000).fit(self._x(score[ok]), y[ok].astype(int))
         return self
 
+    @property
+    def fitted(self) -> bool:
+        return self.iso is not None or self.lr is not None
+
     def transform(self, score: np.ndarray) -> np.ndarray:
-        if self.iso is None:
-            return np.asarray(score, float)
+        score = np.asarray(score, float)
+        if not self.fitted:
+            return score
         out = np.full(len(score), np.nan)
         ok = np.isfinite(score)
-        out[ok] = self.iso.predict(score[ok])
+        if ok.any():
+            out[ok] = self.iso.predict(score[ok]) if self.iso is not None else self.lr.predict_proba(self._x(score[ok]))[:, 1]
         return out
 
 

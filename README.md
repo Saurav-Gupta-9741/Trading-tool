@@ -12,8 +12,13 @@ The original build plan was reviewed first; the changes and the reasons are in [
 
 ## How it works (v1.1)
 
-1. **Data**: NSE bhavcopy with delivery %, back-adjusted for splits and bonuses, point-in-time top-100 universe by
-   traded value (no survivorship bias). Index, VIX, USD/INR, crude from yfinance.
+1. **Data**: NSE bhavcopy, back-adjusted for splits and bonuses, point-in-time top-100 universe by traded value (no
+   survivorship bias). Two routes: `ce download` fetches from NSE and yfinance directly; `ce download --mirror PATH`
+   builds the same panel from a local clone of a public GitHub copy of NSE's daily bhavcopy files (used for the
+   results below, because the test machine could not reach NSE). With the mirror, splits and bonuses are found from
+   NSE's own previous-close column, funds and ETFs are kept out of the universe, NIFTYBEES stands in for the Nifty 50,
+   and its 20-day realised volatility stands in for India VIX. Trades whose 20-day window crosses an unexplained
+   overnight jump of more than 35% are left out of training and scoring rather than trusted.
 2. **Primary model**: LightGBM on ~23 technical, relative-strength and market features, trained walk-forward.
 3. **Cascade**: only the top 15 stocks a day by the primary model go through the expensive checks:
    - *paths*: 200-1000 simulated 20-day paths (adaptive), share that hit target before stop (Kronos optional)
@@ -21,10 +26,14 @@ The original build plan was reviewed first; the changes and the reasons are in [
    - *LLM judge*: news + bull/bear debate with adaptive self-consistency (**off** unless `CE_USE_LLM=1`)
    - *smart money*: delivery % and volume anomalies (bulk deals / insider / OI if you add them)
    - *cross-market*: index trend, sector strength, VIX regime, USD/INR, crude
-4. **Stacker**: a small logistic model learns how much each check is worth; isotonic calibration turns scores into
-   honest odds; MAPIE conformal intervals give the price range.
-5. **Signal**: HIGH needs calibrated odds above break-even + 10 pts and 5 of 6 active checks agreeing (thresholds scale
-   with how many checks are switched on). LOW is above break-even with 3 of 6.
+4. **Stacker**: a small logistic model learns how much each check is worth; a smooth (Platt) calibration turns scores
+   into odds, so every stock gets its own number; MAPIE conformal intervals give the price range. Once there are
+   1,000 or more resolved past signals, the odds are re-mapped to that real record (rolling recalibration).
+5. **Signal**: break-even comes from the realised win and loss sizes. The rules for HIGH and LOW (how far above
+   break-even, and what share of the active checks must agree) are **not fixed**: before each test block they are
+   picked from a small grid by the lower confidence bound of the average result on past signals whose outcomes were
+   already known at that time (`learning/tuning.py`). With too little history the defaults in `config.py` are used.
+   The same rule-picking runs in the live loop at each retrain.
 6. **Risk**: 1% of capital at risk per trade, max 8 positions, max 2 per sector, pause when VIX is above its 90th
    percentile. A HIGH or LOW signal becomes NO TRADE when the company's results are due on the decision day or
    within the next 2 trading days (`risk/filters.py`); the card keeps the model's original level so the ledger shows
@@ -33,6 +42,42 @@ The original build plan was reviewed first; the changes and the reasons are in [
 7. **Learning loop**: resolve outcomes nightly, weekly metrics, pre-registered monthly retrain, a beta-binomial test that
    drops a check whose live hit rate is credibly 5+ points below its backtest (and restores it if it recovers), and a
    post-mortem on every wrong HIGH signal. All of it is logged in the ledger.
+
+## Results on real NSE data (research only)
+
+Walk-forward, out of sample, 22 June 2015 to 4 November 2025 (the last 12 months stay locked), 0.4% cost per round
+trip, entry at the next day's open. Source: NSE full bhavcopy via a public GitHub mirror, June 2010 to 4 December 2026.
+Benchmark: the Nifty 50 ETF (NIFTYBEES), +12.7% a year, worst fall -36%.
+
+| Version | HIGH signals | HIGH hit rate | Average result per HIGH | Odds error | Portfolio a year | Worst fall |
+|---|---|---|---|---|---|---|
+| v3 learned rules | 2,897 | 38.0% | -0.03R | 8.0 pts | -4.9% | -51% |
+| v5 + rolling recalibration | 5,127 | 36.8% | -0.07R | 4.1 pts | -7.7% | -64% |
+| **v6 + smooth odds (current)** | **3,614** | **40.7%** (39.1-42.3) | **+0.04R** (-0.01 to +0.09) | **3.4 pts** | **-3.3%** | **-46%** |
+
+Break-even hit rate is about 36-37% with a 2:1 target-to-stop. Against the plan's success gate v1.0: hit rate 55% or
+more **fails**, beats the Nifty after costs **fails**, smaller worst fall than the Nifty **fails**, odds error under 5
+points **passes**, at least 30 HIGH signals **passes**. Gate v1.1 also **fails** (the lower bound of the average result
+is not above zero).
+
+In plain words: the odds are now honest to within about 3 points, and HIGH signals did slightly better than the stocks
+it passed over, but the system has **not** shown an edge that beats simply holding the Nifty after costs. These versions
+were chosen after looking at 2015-2025, so even the small improvement is not proven. Only the locked last 12 months
+(`ce final-check`, run once) and live paper trading can confirm or reject it. Do not put money behind it.
+
+Full reports: `reports/compare/*.json`.
+
+## Compared with Indian screener and signal tools
+
+Chartink, StockEdge, Trendlyne, Tickertape, Screener.in, Sharpely and Tapetide (and the AI assistants inside broker
+apps) offer scans, screens, fundamentals and alerts. As far as their public pages show (checked December 2026), none
+publishes the hit rate of its own signals.
+
+- **Ahead**: every prediction is hash-logged before the outcome; accuracy is measured walk-forward with costs and
+  published as it is; odds are calibrated; rules are learned from past outcomes, not set by hand.
+- **Behind**: no proven edge yet; no fundamentals or news unless the optional AI layer is switched on; the free data
+  path is a third-party copy of NSE files; no mobile app or alerts; a public product would need a licensed data
+  vendor and SEBI registration.
 
 ## Hard rules and where they are enforced
 
@@ -57,7 +102,7 @@ Needs Python 3.11 and [uv](https://docs.astral.sh/uv/).
 ```bash
 uv venv --python 3.11 && source .venv/bin/activate
 uv pip install -e ".[dev,data,app]"
-pytest -q                      # 60 tests, about a minute and a half ("-m 'not slow'" skips the engine runs)
+pytest -q                      # 75 tests, about a minute and a half ("-m 'not slow'" skips the engine runs)
 ce demo                        # synthetic markets end to end, writes reports/*.html
 ce download                    # NSE bhavcopy + corporate actions + yfinance macro (first run takes a while)
 ce backtest --source real      # walk-forward backtest, holdout locked
@@ -66,8 +111,12 @@ ce app                         # dashboard in your browser
 ce verify-ledger
 ```
 
-Schedule `ce nightly --source real --download` after market close (for example 19:30 IST, Monday to Friday) with
-cron or Task Scheduler. Run `ce final-check --i-understand-this-uses-the-holdout` **once**, only when you are done
+**Daily run with the mirror**: clone the bhavcopy mirror once, set `CE_MIRROR` to that folder, and run
+`scripts/daily.sh` after 19:30 IST, Monday to Friday (cron or Task Scheduler). It pulls the new bhavcopy, rebuilds the
+panel, writes today's predictions to the ledger before any outcome is known, resolves older ones, retrains monthly, and
+rebuilds `reports/today.html`, a simple one-page view for a phone (`ce page --source nse_mirror` rebuilds just the
+page). A day is predicted only once, so a retried job adds nothing twice. Or schedule
+`ce nightly --source real --download` to fetch from NSE directly. Run `ce final-check --i-understand-this-uses-the-holdout` **once**, only when you are done
 changing the system.
 
 Optional modules (all off by default, see `.env.example`): `CE_USE_LLM=1` with an API key, `CE_USE_KRONOS=1` with a

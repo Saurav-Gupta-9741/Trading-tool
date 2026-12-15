@@ -1,7 +1,7 @@
 """Combine the primary model and the checks into one calibrated probability, then into HIGH / LOW / NO TRADE.
 
 A small logistic "stacker" learns how much each check is worth from resolved outcomes (this is how the engine
-learns over time), and an isotonic calibrator turns its output into honest odds. Both are fit on an earlier,
+learns over time), and a smooth (Platt) calibrator turns its output into honest odds. Both are fit on an earlier,
 out-of-sample block (time-split in two halves so the calibrator never sees the stacker's own fit data).
 """
 from __future__ import annotations

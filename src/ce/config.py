@@ -42,6 +42,7 @@ class Settings:
     target_atr: float = 2.0             # +2 x ATR
     stop_atr: float = 1.0               # -1 x ATR
     atr_window: int = 14
+    max_overnight_gap: float = 0.35     # log jump with no corporate action = bad data: trades across it are not scored
 
     # --- costs (round trip, fraction). 0.3% is the plan's floor; 0.4% is the v1.1 base case.
     cost_round_trip: float = 0.004
@@ -59,6 +60,19 @@ class Settings:
     min_prob_high: float = 0.0          # extra floor on calibrated probability (0 = set by precision target)
     target_precision: float | None = None  # if set, HIGH threshold chosen so lower bound of precision >= this
     candidates_per_day: int = 15        # cascade: expensive checks only on top-K by primary model
+
+    # --- learned signal rules (walk-forward, no look-ahead). When on, the HIGH margin and the vote shares above
+    # are only fall-backs: each fold picks them from the grids below on outcomes already resolved before it starts.
+    tune_levels: bool = True
+    tune_margins: tuple = (0.0, 0.03, 0.06, 0.10, 0.15)
+    tune_high_fracs: tuple = (0.5, 2 / 3, 5 / 6, 1.0)   # share of active checks that must agree (0 would drop it)
+    tune_low_fracs: tuple = (1 / 3, 0.5, 2 / 3)
+    # Market-mood filters the tuner may pick from. Tested on real NSE data 2015-2025: picking a mood from past
+    # results did NOT carry forward (it chased last year's market), so only "any" is on. Add the others to retest.
+    tune_regimes: tuple = ("any",)
+    recalibrate_min_n: int = 1000       # resolved past signals needed before odds are re-mapped to the real record
+    tune_min_signals: int = 40          # a rule needs this many past signals before it can be picked
+    tune_lookback_days: int = 750       # trading days of resolved outcomes used for tuning
 
     # --- path sampler (check 1)
     paths_initial: int = 200

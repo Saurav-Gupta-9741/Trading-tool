@@ -55,6 +55,8 @@ def cross_market(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 def required_votes(frac: float, n_active: int) -> int:
+    if frac <= 0:
+        return 0
     return max(1, math.ceil(frac * n_active - 1e-9))
 
 

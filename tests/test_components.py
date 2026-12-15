@@ -48,6 +48,19 @@ def test_calibrator_monotone_and_bounded():
     assert np.all(np.diff(q) >= -1e-12) and q.min() >= 0 and q.max() <= 1
 
 
+def test_calibrator_gives_each_stock_its_own_odds():
+    # Smooth (Platt) calibration: different raw scores must give different
+    # odds, so live cards don't all show the same number.
+    rng = np.random.default_rng(2)
+    p = rng.uniform(0.2, 0.45, size=4000)
+    y = (rng.uniform(size=4000) < p - 0.03).astype(float)
+    c = ProbCalibrator().fit(p, y)
+    q = c.transform(np.array([0.28, 0.30, 0.32, 0.34]))
+    assert c.fitted
+    assert np.all(np.diff(q) > 0)
+    assert abs(q.mean() - (0.31 - 0.03)) < 0.03
+
+
 def test_required_votes_scale_with_active_checks():
     assert required_votes(5 / 6, 6) == 5
     assert required_votes(5 / 6, 4) == 4

@@ -24,6 +24,7 @@ from ce.confidence import checks as ck
 from ce.confidence.conformal import PriceRange, reliability
 from ce.confidence.lookalike import LookalikeIndex
 from ce.confidence.scoring import Stacker, thresholds
+from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, tune
 from ce.features.technical import FEATURES
 from ce.labels.triple_barrier import triple_barrier
 from ce.learning.decay import DecayState
@@ -49,6 +50,11 @@ class LiveModel:
     cols: list
     median_hold: float
     uses_holdout: bool
+    high_frac: float | None = None   # learned signal rules (None = use settings)
+    low_frac: float | None = None
+    rules: dict | None = None
+    recal: object | None = None      # re-maps raw odds to the real record of resolved signals
+    regime: str = "any"
 
 
 def _model_dir(s: Settings) -> Path:
@@ -82,11 +88,34 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     cal = score_candidates(cal, base, la, prices, s)
     rates = {c: float(cal.loc[cal[f"v_{c}"] == 1, "label"].mean()) for c in VOTING if (cal[f"v_{c}"] == 1).sum() >= 30}
     st = Stacker({c: 1.0 for c in VOTING} | {"llm_judge": 1.0 if s.use_llm else 0.0}).fit(cal)
-    thr_low, thr_high, _ = thresholds(cal, st.prob(cal), s.target_precision)
+    cal_prob = st.prob(cal)
+    thr_low, thr_high, be = thresholds(cal, cal_prob, s.target_precision)
+    rules = Rules(thr_high - be, s.high_frac, s.low_frac, "settings", 0)
+    n_act = sum(1 for c in VOTING if st.active.get(c, 0) > 0)
+    pool = cal.assign(prob_raw=cal_prob, n_active=n_act,
+                      agree=sum((cal[f"v_{c}"] == 1).astype(int) * (st.active.get(c, 0) > 0) for c in VOTING))
+    pool = pool[pool["candidate"].astype(bool)]
+    live = outcomes_frame(ledger)
+    if not live.empty and {"odds_raw", "r_mult", "checks_agree", "checks_active"} <= set(live.columns):
+        live = live[pd.to_datetime(live["exit_date"]) < as_of]
+        pool = pd.concat([pool, pd.DataFrame({
+            "date": pd.to_datetime(live["decision_date"]), "prob_raw": live["odds_raw"], "agree": live["checks_agree"],
+            "n_active": live["checks_active"], "candidate": True, "r_mult": live["r_mult"], "label": live["label"],
+            "vix_pct": live.get("vix_pct"), "idx_above_ma200": live.get("idx_above_ma200")})], ignore_index=True)
+    recal = Recalibrator(s.recalibrate_min_n).fit(pool["prob_raw"].to_numpy(float), pool["label"].to_numpy(float))
+    pool = pool.assign(prob=recal.transform(pool["prob_raw"].to_numpy(float)))
+    for c in POOL_COLS:
+        if c not in pool:
+            pool[c] = np.nan
+    if s.tune_levels:
+        rules = tune(pool[POOL_COLS], be, s)
+        if s.target_precision is None:
+            thr_high = be + rules.margin
     primary = lgbm.fit(df[cols], df["label"].astype(int), s.seed)
     pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed)
     lm = LiveModel(str(df["date"].max().date()), primary, st, pr, thr_low, thr_high, base, rates, cols,
-                   float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout)
+                   float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout,
+                   rules.high_frac, rules.low_frac, rules.as_dict(), recal, rules.regime)
     blob = pickle.dumps(lm)
     h = hashlib.sha256(blob).hexdigest()
     path = _model_dir(s) / f"model_{h[:12]}.pkl"
@@ -94,7 +123,7 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     (_model_dir(s) / "current.txt").write_text(path.name)
     ledger.append("model_change", {"event": "retrain", "reason": reason, "as_of": str(as_of.date()), "model_file": path.name, "sha256": h,
                                    "trained_on_until": lm.trained_on_until, "uses_holdout": use_holdout,
-                                   "thr_low": thr_low, "thr_high": thr_high, "check_backtest_rates": rates,
+                                   "thr_low": thr_low, "thr_high": thr_high, "check_backtest_rates": rates, "rules": rules.as_dict(),
                                    "stacker_weights": st.weights()})
     return lm
 
@@ -190,12 +219,16 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
     dropped = current_drops(ledger)
     today = score_candidates(today, lm.base, la, prices, s, dropped)
     lm.stacker.active.update({c: 0.0 for c in dropped})
-    today["prob"] = lm.stacker.prob(today)
+    today["prob_raw"] = lm.stacker.prob(today)
+    rc = getattr(lm, "recal", None)
+    today["prob"] = rc.transform(today["prob_raw"].to_numpy(float)) if rc is not None else today["prob_raw"]
     n_active = sum(1 for c in VOTING if lm.stacker.active.get(c, 0) > 0)
     today["agree"] = sum((today[f"v_{c}"] == 1).astype(int) * (lm.stacker.active.get(c, 0) > 0) for c in VOTING)
     today["n_active"] = n_active
     today["level"] = ck.signal_levels(today["prob"].to_numpy(), today["agree"].to_numpy(), n_active, lm.thr_high,
-                                      lm.thr_low, s.high_frac, s.low_frac, today["candidate"].to_numpy(bool))
+                                      lm.thr_low, lm.high_frac or s.high_frac, lm.low_frac or s.low_frac,
+                                      today["candidate"].to_numpy(bool))
+    today.loc[~in_regime(today, getattr(lm, "regime", "any")) & today["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
     # results blackout: a HIGH or LOW signal becomes NO TRADE when results are due within N trading days
     today["level_model"] = today["level"]
     today["results_due_soon"] = results_blackout(today, results_calendar, s.results_blackout_days)
@@ -208,8 +241,10 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
         if not r["candidate"]:
             continue
         c = float(r["close"])
-        card = {"symbol": r["symbol"], "decision_date": str(as_of.date()), "level": r["level"],
-                "odds": round(float(r["prob"]), 4), "checks_agree": int(r["agree"]), "checks_active": n_active,
+        card = {"symbol": r["symbol"], "decision_date": str(as_of.date()), "level": r["level"], "close": round(c, 2),
+                "odds": round(float(r["prob"]), 4), "odds_raw": round(float(r["prob_raw"]), 4),
+                "vix_pct": None if not np.isfinite(r.get("vix_pct", np.nan)) else round(float(r["vix_pct"]), 4),
+                "idx_above_ma200": None if not np.isfinite(r.get("idx_above_ma200", np.nan)) else int(r["idx_above_ma200"]), "checks_agree": int(r["agree"]), "checks_active": n_active,
                 "entry_zone": [round(c - 0.2 * r["atr"], 2), round(c + 0.2 * r["atr"], 2)],
                 "stop": round(c - s.stop_atr * r["atr"], 2), "target": round(c + s.target_atr * r["atr"], 2),
                 "range_20d_80pct": [round(c * np.exp(a), 2), round(c * np.exp(b), 2)],
@@ -254,6 +289,7 @@ def outcomes_frame(ledger: Ledger) -> pd.DataFrame:
         p = preds.get(e["payload"]["prediction"])
         if p:
             rows.append({**{k: p[k] for k in ("symbol", "decision_date", "level", "odds")},
+                         **{k: p[k] for k in ("checks_agree", "checks_active", "odds_raw", "vix_pct", "idx_above_ma200") if k in p},
                          **{f"v_{k}": v for k, v in p["votes"].items()}, **e["payload"]})
     return pd.DataFrame(rows)
 

@@ -56,6 +56,12 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
     n_res = loop.resolve(ledger, prices, s)
     drops = loop.apply_decay(ledger, lm, str(as_of.date()))
     n_pm = loop.postmortems(ledger, s.use_llm)
+    day = str(as_of.date())
+    if any(str(e["payload"].get("decision_date", ""))[:10] == day for e in ledger.events("prediction")):
+        # Each day is predicted once. A rerun (for example a retried cron job) must not
+        # add a second set of predictions for the same day to the append-only ledger.
+        return {"as_of": day, "resolved": n_res, "decay_events": drops, "postmortems": n_pm,
+                "cards": 0, "high": 0, "low": 0, "skipped_for_results": 0, "already_predicted": True}
     cards = loop.predict_day(panel[panel["date"] <= as_of], lm, prices, s, ledger, as_of,
                              results_calendar=data.get("results_calendar"))
     summary = {"as_of": str(as_of.date()), "resolved": n_res, "decay_events": drops, "postmortems": n_pm,
@@ -71,6 +77,32 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
     return summary
 
 
+def write_page(s: Settings, source: str, as_of: pd.Timestamp | None = None, data: dict | None = None) -> Path:
+    """Rebuild the simple phone page (reports/today.html) from the latest cards and the latest backtest report."""
+    from ce.app import simple_page
+
+    cdir = s.reports_dir / "cards"
+    files = sorted(cdir.glob("cards_*.json")) if cdir.exists() else []
+    if as_of is not None and (cdir / f"cards_{as_of.date()}.json").exists():
+        f = cdir / f"cards_{as_of.date()}.json"
+    else:
+        f = files[-1] if files else None
+    cards = json.loads(f.read_text()) if f else []
+    day = f.stem.replace("cards_", "") if f else None
+    rp = s.reports_dir / f"backtest_{source}.json"
+    rep = json.loads(rp.read_text()) if rp.exists() else None
+    src = ""
+    if data is not None and "source" in data:
+        src = str(data["source"].iloc[0]["source"])
+    elif rep:
+        src = rep.get("source", "")
+    note = ""
+    if cards and cards[0].get("model_trained_until"):
+        note = (f"The model has learned from data up to {cards[0]['model_trained_until']}; "
+                "the latest 12 months are kept back for one final honest check.")
+    return simple_page.write(simple_page.payload(cards, rep, day, src, note), s.reports_dir / "today.html")
+
+
 def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False) -> dict:
     with heavy_lock(s):
         if download and source == "real":
@@ -80,6 +112,7 @@ def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False
         ledger = Ledger(s.ledger_path)
         as_of = panel["date"].max()
         summary = run_once(data, panel, s, ledger, as_of, s.reports_dir / "cards")
+        summary["page"] = str(write_page(s, source, as_of, data))
         if as_of.weekday() == 4:
             wk = loop.weekly_metrics(ledger)
             (s.reports_dir / f"weekly_{as_of.date()}.json").write_text(json.dumps(wk, indent=1, default=str))
