@@ -1,0 +1,87 @@
+"""Central settings. Every number that shapes a backtest lives here so a report can print it.
+
+Research only. Not investment advice.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_env() -> None:
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(ROOT / ".env")
+    except Exception:  # dotenv optional at runtime
+        pass
+
+
+_load_env()
+
+DISCLAIMER = "Research only. Not investment advice. Paper trading only; no real money."
+
+
+@dataclass(frozen=True)
+class Settings:
+    # --- paths
+    data_dir: Path = Path(os.getenv("CE_DATA_DIR", ROOT / "data"))
+    reports_dir: Path = Path(os.getenv("CE_REPORTS_DIR", ROOT / "reports"))
+    ledger_path: Path = Path(os.getenv("CE_LEDGER_PATH", ROOT / "data" / "ledger" / "ledger.jsonl"))
+
+    # --- universe
+    universe_size: int = 100            # point-in-time top-N by traded value
+    liquidity_window: int = 60          # trading days of traded value for ranking
+    min_history: int = 260              # days of history before a stock can be traded
+
+    # --- label (triple barrier)
+    horizon: int = 20                   # trading days
+    target_atr: float = 2.0             # +2 x ATR
+    stop_atr: float = 1.0               # -1 x ATR
+    atr_window: int = 14
+
+    # --- costs (round trip, fraction). 0.3% is the plan's floor; 0.4% is the v1.1 base case.
+    cost_round_trip: float = 0.004
+    cost_sensitivity: tuple = (0.003, 0.004, 0.005)
+
+    # --- walk-forward
+    train_years_min: int = 4            # first training window
+    test_months: int = 6                # each test block
+    embargo_days: int = 20              # gap after each test block (and purge of overlapping labels)
+    holdout_months: int = 12            # locked; never used before the final check
+
+    # --- signals
+    high_frac: float = 5 / 6            # share of active checks that must agree for HIGH
+    low_frac: float = 3 / 6             # share for LOW
+    min_prob_high: float = 0.0          # extra floor on calibrated probability (0 = set by precision target)
+    target_precision: float | None = None  # if set, HIGH threshold chosen so lower bound of precision >= this
+    candidates_per_day: int = 15        # cascade: expensive checks only on top-K by primary model
+
+    # --- path sampler (check 1)
+    paths_initial: int = 200
+    paths_max: int = 1000
+
+    # --- risk layer (paper portfolio)
+    capital: float = 1_000_000.0
+    risk_per_trade: float = 0.01
+    max_positions: int = 8
+    max_per_sector: int = 2
+    vix_pause_pct: float = 0.90
+
+    # --- switches (off until keys / budget are supplied)
+    use_kronos: bool = os.getenv("CE_USE_KRONOS", "0") == "1"
+    use_chronos: bool = os.getenv("CE_USE_CHRONOS", "0") == "1"
+    use_llm: bool = os.getenv("CE_USE_LLM", "0") == "1"
+    kronos_device: str = os.getenv("CE_KRONOS_DEVICE", "cpu")
+
+    seed: int = 7
+
+    def as_dict(self) -> dict:
+        d = asdict(self)
+        return {k: (str(v) if isinstance(v, Path) else v) for k, v in d.items()}
+
+
+SETTINGS = Settings()

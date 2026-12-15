@@ -1,0 +1,311 @@
+"""The learning agent loop (plan section 9), run nightly:
+
+  observe -> predict + log -> resolve matured predictions -> score models and checks -> adapt -> explain
+
+Adaptation is pre-registered and automatic (monthly walk-forward retrain + recalibration, Beta-binomial auto-drop of
+decayed checks). Every adaptation is a `model_change` event in the ledger, so whether the engine is improving can be
+checked from the ledger alone.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import pickle
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ce.backtest.walkforward import holdout_start, inner_split, research_mask
+from ce.config import DISCLAIMER, Settings
+from ce.confidence import checks as ck
+from ce.confidence.conformal import PriceRange, reliability
+from ce.confidence.lookalike import LookalikeIndex
+from ce.confidence.scoring import Stacker, thresholds
+from ce.features.technical import FEATURES
+from ce.labels.triple_barrier import triple_barrier
+from ce.learning.decay import DecayState
+from ce.ledger.ledger import Ledger
+from ce.models import lgbm
+from ce.models.paths import path_check
+
+log = logging.getLogger(__name__)
+VOTING = ["paths", "lookalike", "llm_judge", "smart_money", "cross_market"]
+
+
+@dataclass
+class LiveModel:
+    trained_on_until: str
+    primary: object
+    stacker: Stacker
+    price_range: PriceRange
+    thr_low: float
+    thr_high: float
+    base: float
+    backtest_rates: dict
+    cols: list
+    median_hold: float
+    uses_holdout: bool
+
+
+def _model_dir(s: Settings) -> Path:
+    p = s.data_dir / "models"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def final_check_done(ledger: Ledger) -> bool:
+    return any(True for _ in ledger.events("final_check"))
+
+
+def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.DataFrame, reason: str,
+               as_of: pd.Timestamp | None = None) -> LiveModel:
+    """Train on all resolved research rows. Before the final check, rows in the locked holdout are excluded."""
+    as_of = as_of or panel["date"].max()
+    df = panel[panel["in_universe"] & panel["label"].notna() & panel["atr"].notna() & (panel["label_end"] <= as_of)].copy()
+    use_holdout = final_check_done(ledger)
+    if not use_holdout:
+        df = df[research_mask(df, holdout_start(panel["date"], s.holdout_months))]
+    df = df.reset_index(drop=True)
+    tdays = pd.DatetimeIndex(sorted(prices["date"].unique()))
+    fit_idx, cal_idx = inner_split(df, df.index.to_numpy(), 12, s.embargo_days, tdays)
+    fit, cal = df.loc[fit_idx], df.loc[cal_idx].copy()
+    cols = [c for c in FEATURES if c in df]
+    m_a = lgbm.fit(fit[cols], fit["label"].astype(int), s.seed)
+    cal["p_primary"] = lgbm.predict(m_a, cal[cols])
+    cal["candidate"] = (cal.groupby("date")["p_primary"].rank(ascending=False, method="first") <= s.candidates_per_day).to_numpy()
+    base = float(fit["label"].mean())
+    la = LookalikeIndex().fit(fit, cal["date"].min())
+    cal = score_candidates(cal, base, la, prices, s)
+    rates = {c: float(cal.loc[cal[f"v_{c}"] == 1, "label"].mean()) for c in VOTING if (cal[f"v_{c}"] == 1).sum() >= 30}
+    st = Stacker({c: 1.0 for c in VOTING} | {"llm_judge": 1.0 if s.use_llm else 0.0}).fit(cal)
+    thr_low, thr_high, _ = thresholds(cal, st.prob(cal), s.target_precision)
+    primary = lgbm.fit(df[cols], df["label"].astype(int), s.seed)
+    pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed)
+    lm = LiveModel(str(df["date"].max().date()), primary, st, pr, thr_low, thr_high, base, rates, cols,
+                   float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout)
+    blob = pickle.dumps(lm)
+    h = hashlib.sha256(blob).hexdigest()
+    path = _model_dir(s) / f"model_{h[:12]}.pkl"
+    path.write_bytes(blob)
+    (_model_dir(s) / "current.txt").write_text(path.name)
+    ledger.append("model_change", {"event": "retrain", "reason": reason, "as_of": str(as_of.date()), "model_file": path.name, "sha256": h,
+                                   "trained_on_until": lm.trained_on_until, "uses_holdout": use_holdout,
+                                   "thr_low": thr_low, "thr_high": thr_high, "check_backtest_rates": rates,
+                                   "stacker_weights": st.weights()})
+    return lm
+
+
+def load_live(s: Settings) -> LiveModel | None:
+    cur = _model_dir(s) / "current.txt"
+    if not cur.exists():
+        return None
+    return pickle.loads((_model_dir(s) / cur.read_text().strip()).read_bytes())
+
+
+def score_candidates(part: pd.DataFrame, base: float, la: LookalikeIndex, prices: pd.DataFrame, s: Settings,
+                     dropped: set | None = None) -> pd.DataFrame:
+    import zlib
+
+    dropped = dropped or set()
+    part = part.copy()
+    from ce.confidence.scoring import logit
+
+    part["s_primary"] = logit(part["p_primary"])
+    for c in VOTING:
+        part[f"s_{c}"], part[f"v_{c}"] = 0.0, 0.0
+    sub = part[part["candidate"]]
+    if len(sub):
+        px = {k: g.sort_values("date") for k, g in prices[prices["symbol"].isin(sub["symbol"].unique())].groupby("symbol")}
+        pp = []
+        for sy, d, a in zip(sub["symbol"], sub["date"], sub["atr"]):
+            g = px[sy][px[sy]["date"] <= d]
+            rng = np.random.default_rng(zlib.crc32(f"{sy}|{d}".encode()))
+            pp.append(path_check(g["open"].to_numpy(), g["high"].to_numpy(), g["low"].to_numpy(), g["close"].to_numpy(),
+                                 a, s.horizon, s.target_atr, s.stop_atr, base, rng, s.paths_initial, s.paths_max)[0])
+        pp = np.array(pp)
+        part.loc[sub.index, "p_paths"] = pp
+        part.loc[sub.index, "s_paths"] = np.nan_to_num(pp - base)
+        part.loc[sub.index, "v_paths"] = ck.vote_from_prob(pp, base)
+        q = la.query(sub)
+        part.loc[sub.index, "la_win"] = q["la_win"]
+        part.loc[sub.index, "s_lookalike"] = np.nan_to_num(q["la_win"].to_numpy() - la.base)
+        part.loc[sub.index, "v_lookalike"] = ck.vote_from_prob(q["la_win"].to_numpy(), la.base)
+    part["s_smart_money"], part["v_smart_money"] = ck.smart_money(part)
+    part["s_cross_market"], part["v_cross_market"] = ck.cross_market(part)
+    for c in dropped:
+        part[f"v_{c}"] = 0.0
+    return part
+
+
+WHY = {"paths": ("simulated futures favour the target", "simulated futures favour the stop"),
+       "lookalike": ("similar past setups mostly worked", "similar past setups mostly failed"),
+       "smart_money": ("delivery and volume show accumulation", "delivery and volume show distribution"),
+       "cross_market": ("market and sector trend supportive", "market or sector trend against"),
+       "llm_judge": ("news and debate judge supportive", "news and debate judge against")}
+
+
+def explain(row) -> str:
+    pro = [WHY[c][0] for c in VOTING if row.get(f"v_{c}", 0) == 1]
+    con = [WHY[c][1] for c in VOTING if row.get(f"v_{c}", 0) == -1]
+    txt = ("For: " + "; ".join(pro)) if pro else "No check is clearly supportive"
+    if con:
+        txt += ". Against: " + "; ".join(con)
+    return txt + "."
+
+
+def current_drops(ledger: Ledger) -> set:
+    dropped: set = set()
+    for e in ledger.events("model_change"):
+        p = e["payload"]
+        if p.get("event") == "drop":
+            dropped.add(p["check"])
+        elif p.get("event") == "restore":
+            dropped.discard(p["check"])
+    return dropped
+
+
+def track_record(ledger: Ledger, level: str = "HIGH") -> tuple[float | None, int]:
+    preds = {e["hash"]: e["payload"] for e in ledger.events("prediction")}
+    ys = [e["payload"]["label"] for e in ledger.events("outcome") if preds.get(e["payload"]["prediction"], {}).get("level") == level]
+    return (float(np.mean(ys)) if ys else None), len(ys)
+
+
+def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Settings, ledger: Ledger,
+                as_of: pd.Timestamp | None = None, log_it: bool = True) -> pd.DataFrame:
+    as_of = as_of or panel["date"].max()
+    today = panel[(panel["date"] == as_of) & panel["in_universe"] & panel["atr"].notna()].copy()
+    if today.empty:
+        return today
+    today["p_primary"] = lgbm.predict(lm.primary, today[lm.cols])
+    today["candidate"] = (today["p_primary"].rank(ascending=False, method="first") <= s.candidates_per_day).to_numpy()
+    lib = panel[panel["in_universe"] & panel["label"].notna()]
+    if not lm.uses_holdout:
+        lib = lib[research_mask(lib, holdout_start(panel["date"], s.holdout_months))]
+    la = LookalikeIndex().fit(lib, as_of)
+    dropped = current_drops(ledger)
+    today = score_candidates(today, lm.base, la, prices, s, dropped)
+    lm.stacker.active.update({c: 0.0 for c in dropped})
+    today["prob"] = lm.stacker.prob(today)
+    n_active = sum(1 for c in VOTING if lm.stacker.active.get(c, 0) > 0)
+    today["agree"] = sum((today[f"v_{c}"] == 1).astype(int) * (lm.stacker.active.get(c, 0) > 0) for c in VOTING)
+    today["n_active"] = n_active
+    today["level"] = ck.signal_levels(today["prob"].to_numpy(), today["agree"].to_numpy(), n_active, lm.thr_high,
+                                      lm.thr_low, s.high_frac, s.low_frac, today["candidate"].to_numpy(bool))
+    mid, lo, hi = lm.price_range.interval(today[lm.cols])
+    hit, n_hit = track_record(ledger)
+    cards = []
+    for (i, r), m, a, b in zip(today.iterrows(), mid, lo, hi):
+        if not r["candidate"]:
+            continue
+        c = float(r["close"])
+        card = {"symbol": r["symbol"], "decision_date": str(as_of.date()), "level": r["level"],
+                "odds": round(float(r["prob"]), 4), "checks_agree": int(r["agree"]), "checks_active": n_active,
+                "entry_zone": [round(c - 0.2 * r["atr"], 2), round(c + 0.2 * r["atr"], 2)],
+                "stop": round(c - s.stop_atr * r["atr"], 2), "target": round(c + s.target_atr * r["atr"], 2),
+                "range_20d_80pct": [round(c * np.exp(a), 2), round(c * np.exp(b), 2)],
+                "holding_days": f"{max(1, int(lm.median_hold * 0.6))}-{s.horizon} trading days",
+                "atr": round(float(r["atr"]), 4),
+                "votes": {k: int(r[f"v_{k}"]) for k in VOTING}, "why": explain(r),
+                "track_record_high": {"hit_rate": hit, "n": n_hit}, "model_trained_until": lm.trained_on_until,
+                "disclaimer": DISCLAIMER}
+        if log_it:
+            card["ledger_hash"] = ledger.record_prediction(card)
+        cards.append(card)
+    return pd.DataFrame(cards)
+
+
+def resolve(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
+    """Append an outcome for every open prediction whose 20-day window is now complete."""
+    n = 0
+    for e in ledger.open_predictions():
+        p = e["payload"]
+        g = prices[prices["symbol"] == p["symbol"]].sort_values("date").reset_index(drop=True)
+        d = pd.Timestamp(p["decision_date"])
+        pos = g.index[g["date"] == d]
+        if len(pos) == 0 or pos[0] + s.horizon >= len(g):
+            continue
+        t = pos[0]
+        win = g.iloc[t: t + s.horizon + 1].reset_index(drop=True)
+        atr = pd.Series(np.r_[p["atr"], np.full(len(win) - 1, np.nan)])
+        lab = triple_barrier(win, atr, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip).iloc[0]
+        ledger.record_outcome(e["hash"], {"label": int(lab["label"]), "ret_net": float(lab["ret_net"]),
+                                          "r_mult": float(lab["r_mult"]), "exit_date": str(pd.Timestamp(lab["exit_date"]).date()),
+                                          "level": p["level"]})
+        n += 1
+    return n
+
+
+def outcomes_frame(ledger: Ledger) -> pd.DataFrame:
+    preds = {e["hash"]: e["payload"] for e in ledger.events("prediction")}
+    rows = []
+    for e in ledger.events("outcome"):
+        p = preds.get(e["payload"]["prediction"])
+        if p:
+            rows.append({**{k: p[k] for k in ("symbol", "decision_date", "level", "odds")},
+                         **{f"v_{k}": v for k, v in p["votes"].items()}, **e["payload"]})
+    return pd.DataFrame(rows)
+
+
+def weekly_metrics(ledger: Ledger) -> dict:
+    df = outcomes_frame(ledger)
+    if df.empty:
+        return {"n": 0}
+    out = {"n": len(df), "levels": {}, "checks": {}}
+    for lv, g in df.groupby("level"):
+        out["levels"][lv] = {"n": len(g), "hit_rate": float(g["label"].mean()), "avg_R": float(g["r_mult"].mean())}
+    for c in VOTING:
+        m = df[f"v_{c}"] == 1
+        out["checks"][c] = {"n_support": int(m.sum()), "hit_rate": float(df.loc[m, "label"].mean()) if m.any() else None}
+    _, ece = reliability(df["odds"].to_numpy(float), df["label"].to_numpy(float), bins=5)
+    out["calibration_ece_pp"] = ece
+    return out
+
+
+def apply_decay(ledger: Ledger, lm: LiveModel, when: str) -> list:
+    df = outcomes_frame(ledger)
+    st = DecayState(backtest_rate=dict(lm.backtest_rates))
+    for c in current_drops(ledger):
+        st.dropped[c] = "earlier"
+    events = []
+    if df.empty:
+        return events
+    for c in VOTING:
+        m = df[f"v_{c}"] == 1
+        was = c in st.dropped
+        now = st.evaluate(c, int(df.loc[m, "label"].sum()), int(m.sum()), when)
+        if now != was:
+            ev = st.history[-1]
+            ledger.append("model_change", {**ev, "test": ev["event"], "event": "drop" if now else "restore", "check": c})
+            events.append(ev)
+    return events
+
+
+def postmortems(ledger: Ledger, use_llm: bool = False) -> int:
+    """A short post-mortem for every wrong HIGH signal (template now; LLM text when the LLM layer is on)."""
+    done = {e["payload"]["outcome"] for e in ledger.events("postmortem")}
+    preds = {e["hash"]: e["payload"] for e in ledger.events("prediction")}
+    n = 0
+    for e in ledger.events("outcome"):
+        p = preds.get(e["payload"]["prediction"], {})
+        if p.get("level") == "HIGH" and e["payload"]["label"] == 0 and e["hash"] not in done:
+            text = (f"{p['symbol']} HIGH on {p['decision_date']} at odds {p['odds']:.0%} did not reach target "
+                    f"(exit {e['payload']['exit_date']}, {e['payload']['r_mult']:+.2f}R). Reasons given: {p['why']}")
+            if use_llm:
+                from ce.llm.explain import postmortem_text
+
+                text = postmortem_text(p, e["payload"]) or text
+            ledger.append("postmortem", {"outcome": e["hash"], "prediction": e["payload"]["prediction"], "text": text})
+            n += 1
+    return n
+
+
+def retrain_due(ledger: Ledger, as_of: pd.Timestamp) -> bool:
+    """Monthly walk-forward retrain: due on the first run in a new calendar month (by data date, not wall clock)."""
+    last = None
+    for e in ledger.events("model_change"):
+        if e["payload"].get("event") == "retrain":
+            last = pd.Timestamp(e["payload"]["as_of"])
+    return last is None or (as_of.year, as_of.month) != (last.year, last.month)

@@ -1,0 +1,24 @@
+"""Primary model: LightGBM classifier on the triple-barrier label."""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+PARAMS = dict(n_estimators=300, learning_rate=0.03, num_leaves=15, min_child_samples=200, subsample=0.7,
+              subsample_freq=1, colsample_bytree=0.7, reg_lambda=5.0, verbose=-1, n_jobs=4)
+
+
+def fit(X: pd.DataFrame, y: pd.Series, seed: int = 7):
+    import lightgbm as lgb
+
+    m = lgb.LGBMClassifier(**PARAMS, random_state=seed)
+    m.fit(X, y)
+    return m
+
+
+def predict(model, X: pd.DataFrame) -> np.ndarray:
+    return model.predict_proba(X)[:, 1]
+
+
+def importance(model, cols) -> pd.Series:
+    return pd.Series(model.booster_.feature_importance("gain"), index=cols).sort_values(ascending=False)

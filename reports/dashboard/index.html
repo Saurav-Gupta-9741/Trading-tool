@@ -1,0 +1,369 @@
+<meta name="dash-one-writer">
+<meta name="dash-form" content="freeform">
+<style>
+.ce-wrap{display:flex;flex-direction:column;gap:var(--cds-gap-lg);font-family:var(--font-anthropic-sans);color:var(--color-fg)}
+.ce-title{font-family:var(--font-anthropic-serif);font-weight:400;font-size:var(--cds-font-size-title);margin:0}
+.ce-warn{background:var(--color-panel);border:1px solid var(--color-warn);border-radius:var(--cds-radius);padding:var(--cds-pad-md);margin:0}
+.ce-lead{font-size:var(--cds-font-size-heading);margin:0}
+.ce-card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg);position:relative}
+.ce-card h2{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:0 0 var(--cds-gap-xs)}
+.ce-card p.ce-sub{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption);margin:0 0 var(--cds-gap-sm)}
+.ce-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:var(--cds-gap-md)}
+.ce-chart{min-height:240px;position:relative}
+.ce-tablewrap{overflow-x:auto}
+.ce-table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:var(--cds-font-size-body)}
+.ce-table th,.ce-table td{padding:4px 8px;border-bottom:1px solid var(--color-border-line);text-align:right;white-space:nowrap}
+.ce-table th:first-child,.ce-table td:first-child,.ce-table th.ce-l,.ce-table td.ce-l{text-align:left}
+.ce-table th{color:var(--color-fg-muted);font-weight:var(--cds-font-weight-medium)}
+.ce-ok{color:var(--color-ok)}.ce-bad{color:var(--color-bad)}
+.ce-tip{position:absolute;pointer-events:none;background:var(--cds-surface-popover);border:1px solid var(--cds-border);box-shadow:var(--cds-shadow-popover);border-radius:var(--cds-radius);padding:6px 8px;font-size:var(--cds-font-size-caption);white-space:nowrap;z-index:5}
+.ce-wrap svg text{fill:var(--cds-text-secondary);font-size:var(--cds-font-size-caption)}
+.ce-legend{display:flex;gap:var(--cds-gap-md);flex-wrap:wrap;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin-bottom:var(--cds-gap-xs)}
+.ce-sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:middle}
+.ce-mini h3{font-size:var(--cds-font-size-body);font-weight:var(--cds-font-weight-medium);margin:0}
+.ce-wrap ul{margin:0;padding-left:1.2em}
+.ce-wrap li{margin:2px 0}
+</style>
+
+<div class="ce-wrap">
+  <h1 class="ce-title" id="title">Confidence Engine: walk-forward test on three synthetic markets</h1>
+  <p class="ce-warn" id="disclaimer">Research only. Not investment advice. Paper trading only, no real money. These markets are <b>synthetic</b>, built to test the engine, because NSE and Yahoo data could not be downloaded on the build machine. They say nothing about real Indian stocks. Run <code>ce download</code> and <code>ce backtest --source real</code> on your laptop for real numbers.</p>
+  <p class="ce-lead" id="verdict">Markets that pass every v1.1 acceptance rule: <b data-draw="passers" data-source="gate" data-field="pass">—</b>. Rules passed out of four: <span data-draw="passcounts" data-source="gate" data-field="pass">—</span>. The market with no edge fails, which is what an honest test should show.</p>
+
+  <section class="ce-card" id="levels" data-embeddable>
+    <h2>Average result per signal, after 0.4% costs</h2>
+    <p class="ce-sub">R is the result in units of the risk taken (stop = 1R). Break-even is 0R. Bars show the 95% bootstrap interval. Test period Jan 2015 to Nov 2025, the last 12 months locked away.</p>
+    <div class="ce-legend" data-draw="levels-legend"></div>
+    <div class="ce-chart" data-draw="levels-chart" data-source="levels"></div>
+  </section>
+
+  <section class="ce-card" id="levels-table-card" data-embeddable>
+    <h2>Signals by level</h2>
+    <p class="ce-sub">Hit rate is the share that reached the target (2×ATR) before the stop (1×ATR) within 20 days. With these barriers a trade breaks even at about a 38% hit rate.</p>
+    <div class="ce-tablewrap"><table class="ce-table" data-source="levels" data-row-key="market,level">
+      <thead><tr><th data-field="market">Market</th><th class="ce-l" data-field="level">Level</th><th data-field="signals">Signals</th><th data-field="hit_rate">Hit rate</th><th data-field="hit_low">95% low</th><th data-field="hit_high">95% high</th><th data-field="avg_R">Avg R</th><th data-field="avg_return_after_costs">Avg return</th></tr></thead>
+      <tbody data-draw="levels-rows"></tbody>
+    </table></div>
+  </section>
+
+  <section class="ce-card" id="equity" data-embeddable>
+    <h2>Growth of 1 rupee: engine (HIGH + LOW signals) vs the market index</h2>
+    <p class="ce-sub">1% of capital at risk per trade, max 8 positions, max 2 per sector, pause when volatility is in its top 10%.</p>
+    <div class="ce-legend">
+      <span><span class="ce-sw" data-draw="sw0"></span>Engine, HIGH + LOW</span>
+      <span><span class="ce-sw" data-draw="sw1"></span>Engine, HIGH only</span>
+      <span><span class="ce-sw" style="background:var(--cds-chart-reference)"></span>Index buy-and-hold</span>
+    </div>
+    <div class="ce-grid" data-draw="equity-charts" data-source="equity"></div>
+  </section>
+
+  <section class="ce-card" id="portfolio" data-embeddable>
+    <h2>Portfolio results</h2>
+    <div class="ce-tablewrap"><table class="ce-table" data-source="portfolio" data-row-key="market,portfolio">
+      <thead><tr><th data-field="market">Market</th><th class="ce-l" data-field="portfolio">Signals traded</th><th data-field="trades">Trades</th><th data-field="total_return">Total return</th><th data-field="cagr">Per year</th><th data-field="max_drawdown">Worst drop</th><th data-field="index_total_return">Index return</th><th data-field="index_max_drawdown">Index worst drop</th></tr></thead>
+      <tbody data-draw="portfolio-rows"></tbody>
+    </table></div>
+  </section>
+
+  <section class="ce-card" id="calibration" data-embeddable>
+    <h2>Are the odds honest?</h2>
+    <p class="ce-sub">Each point groups predictions by their stated odds. On the dotted line, "40%" comes true 40% of the time.</p>
+    <div class="ce-legend" data-draw="cal-legend"></div>
+    <div class="ce-chart" data-draw="cal-chart" data-source="calibration"></div>
+  </section>
+
+  <section class="ce-card" id="gate" data-embeddable>
+    <h2>Acceptance gate (v1.1)</h2>
+    <p class="ce-sub">The revised plan judges expectancy and its uncertainty, not hit rate alone.</p>
+    <div class="ce-tablewrap"><table class="ce-table" data-source="gate" data-row-key="market,rule">
+      <thead><tr><th data-field="market">Market</th><th class="ce-l" data-field="rule">Rule</th><th data-field="pass">Result</th></tr></thead>
+      <tbody data-draw="gate-rows"></tbody>
+    </table></div>
+  </section>
+
+  <section class="ce-card" id="costs" data-embeddable>
+    <h2>Cost sensitivity: average return per signal</h2>
+    <p class="ce-sub">The plan's 0.3% round trip, the realistic 0.4% base case, and a pessimistic 0.5%.</p>
+    <div class="ce-tablewrap"><table class="ce-table" data-source="costs" data-row-key="market,level,cost">
+      <thead><tr><th data-field="market">Market</th><th class="ce-l" data-field="level">Level</th><th data-field="cost">Cost</th><th data-field="avg_return">Avg return</th></tr></thead>
+      <tbody data-draw="cost-rows"></tbody>
+    </table></div>
+  </section>
+
+  <section class="ce-card" id="efficiency" data-embeddable>
+    <h2>Efficiency of the cascade</h2>
+    <p class="ce-sub">Expensive checks run only on the top 15 stocks a day. Path sampling starts at 200 paths and goes to 1,000 only near a decision line.</p>
+    <div class="ce-tablewrap"><table class="ce-table" data-source="summary" data-row-key="market">
+      <thead><tr><th data-field="market">Market</th><th data-field="stock_days">Stock-days</th><th data-field="candidate_share">Share checked</th><th data-field="path_saving">Paths saved</th><th data-field="llm_calls_full">LLM calls, all</th><th data-field="llm_calls_cascade">LLM calls, cascade</th><th data-field="ece_pp">Odds error (pts)</th><th data-field="conformal_coverage">80% range coverage</th><th data-field="auc_primary">AUC</th></tr></thead>
+      <tbody data-draw="summary-rows"></tbody>
+    </table></div>
+  </section>
+
+  <section class="ce-card" id="learning" data-embeddable>
+    <h2>Learning loop: 120 nights of paper trading replayed</h2>
+    <p class="ce-sub">Strong-edge market, June to December 2025. Every prediction was logged to the hash-chained ledger before its outcome. The engine retrains monthly and drops a check when its live hit rate is credibly 5+ points below its backtest.</p>
+    <div class="ce-grid">
+      <div class="ce-mini"><h3>Outcomes in the replay</h3>
+        <div class="ce-tablewrap"><table class="ce-table" data-source="replay_levels" data-row-key="level">
+          <thead><tr><th data-field="level">Level</th><th data-field="signals">Signals</th><th data-field="hit_rate">Hit rate</th><th data-field="avg_R">Avg R</th></tr></thead>
+          <tbody data-draw="replay-rows"></tbody>
+        </table></div>
+      </div>
+      <div class="ce-mini"><h3>What the loop changed</h3>
+        <div class="ce-tablewrap"><table class="ce-table" data-source="learning" data-row-key="date,event,check">
+          <thead><tr><th data-field="date">Date</th><th class="ce-l" data-field="event">Event</th><th class="ce-l" data-field="check">Check</th><th data-field="live_hit_rate">Live hit</th><th data-field="backtest_hit_rate">Backtest hit</th><th data-field="outcomes">Outcomes</th></tr></thead>
+          <tbody data-draw="learning-rows"></tbody>
+        </table></div>
+      </div>
+    </div>
+    <p class="ce-sub">In this stretch the engine's picks did worse than average, so it switched off three checks. Six months is a short window; this shows the loop reacting, not a verdict on the checks.</p>
+  </section>
+
+  <details class="ce-card" id="plan">
+    <summary>What the plan review changed, and why</summary>
+    <ul>
+      <li><b>Survivorship bias:</b> the universe is the 100 most liquid stocks on each past date, not today's Nifty 100.</li>
+      <li><b>Hit rate alone misleads:</b> with a 2:1 target and stop, about 38% breaks even, so the gate uses expectancy in R with a confidence bound.</li>
+      <li><b>30 signals is too few:</b> the gate needs at least 100 resolved signals.</li>
+      <li><b>Costs:</b> 0.4% base case (STT is 0.1% each side), 0.3% floor, 0.5% stress.</li>
+      <li><b>Conformal is not calibration:</b> isotonic calibration for the odds, MAPIE conformal for the price range.</li>
+      <li><b>Seven checks were really five votes:</b> the LLM no longer votes twice and thresholds scale with the checks switched on.</li>
+      <li><b>Same-day touch and gaps:</b> stop assumed first; a gap exits at the open.</li>
+      <li><b>Unadjusted bhavcopy:</b> splits and bonuses are detected and back-adjusted.</li>
+      <li><b>Auto-drop:</b> a beta-binomial test with at least 30 outcomes, and checks come back when they recover.</li>
+      <li><b>Efficiency:</b> the cascade checks about 15% of stock-days and saves about 88% of path sampling and over 99% of LLM calls.</li>
+      <li><b>Form:</b> a Python engine with a nightly job, CLI and local dashboard; a browser extension can't run training or nightly jobs.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+window.ce = window.ce || {};
+ce.num = (v) => (v === null || v === undefined || v === '' ? NaN : +v);
+ce.pct = (v, d = 1) => (isNaN(ce.num(v)) ? '–' : d3.format('.' + d + '%')(ce.num(v)));
+ce.sgn = (v, f = '+.2f') => (isNaN(ce.num(v)) ? '–' : d3.format(f)(ce.num(v)));
+ce.markets = ['No edge', 'Weak edge', 'Strong edge'];
+ce.color = (m) => dash.colors[ce.markets.indexOf(m) % dash.colors.length];
+ce.key = (...a) => a.map((x) => encodeURIComponent(x)).join(',');
+ce.RULES = {'n_signals>=100': 'At least 100 resolved signals', 'expectancy_lower_bound>0': 'Lower bound of avg R above zero',
+  'calibration_error<5pp': 'Odds error under 5 points', 'beats_nifty_risk_adjusted': 'Makes money and beats the index per unit of drawdown'};
+ce.notOk = (el, d) => {
+  el.classList.remove('dash-skeleton');
+  el.replaceChildren(document.createTextNode(d.status === 'error' ? 'This part could not load.' : '—'));
+};
+ce.rows = (tbody, d, cols) => {
+  tbody.replaceChildren();
+  if (d.status !== 'ok') return;
+  for (const r of d.data) {
+    const tr = document.createElement('tr');
+    tr.dataset.key = cols.key(r);
+    for (const c of cols.cells) {
+      const td = document.createElement('td');
+      if (c.left) td.className = 'ce-l';
+      const out = c.f(r);
+      td.textContent = out.text ?? out;
+      if (out.cls) td.classList.add(out.cls);
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+};
+ce.tip = (el) => {
+  const t = document.createElement('div');
+  t.className = 'ce-tip';
+  t.hidden = true;
+  el.appendChild(t);
+  return {
+    show(ev, lines) {
+      t.replaceChildren(...lines.map((l) => { const d = document.createElement('div'); d.textContent = l; return d; }));
+      t.hidden = false;
+      const b = el.getBoundingClientRect();
+      let x = ev.clientX - b.left + 12, y = ev.clientY - b.top + 12;
+      if (x + t.offsetWidth > b.width) x = Math.max(0, ev.clientX - b.left - t.offsetWidth - 12);
+      t.style.left = x + 'px'; t.style.top = y + 'px';
+    },
+    hide() { t.hidden = true; },
+  };
+};
+</script>
+
+<script>
+dash.draw('passers', (el) => {
+  const g = dash.data('gate');
+  if (g.status !== 'ok') { el.textContent = '—'; return; }
+  const by = d3.group(g.data, (r) => r.market);
+  const pass = ce.markets.filter((m) => by.has(m) && by.get(m).every((r) => r.pass === 'pass'));
+  el.textContent = pass.length ? pass.join(', ') : 'none';
+});
+
+dash.draw('passcounts', (el) => {
+  const g = dash.data('gate');
+  if (g.status !== 'ok') { el.textContent = '—'; return; }
+  const by = d3.group(g.data, (r) => r.market);
+  el.textContent = ce.markets.filter((m) => by.has(m))
+    .map((m) => `${m} ${by.get(m).filter((r) => r.pass === 'pass').length}`).join(', ');
+});
+
+dash.draw('levels-legend', (el) => {
+  el.replaceChildren(...ce.markets.map((m) => {
+    const s = document.createElement('span'); const sw = document.createElement('span');
+    sw.className = 'ce-sw'; sw.style.background = ce.color(m); s.append(sw, m); return s;
+  }));
+});
+dash.draw('cal-legend', (el) => {
+  el.replaceChildren(...ce.markets.map((m) => {
+    const s = document.createElement('span'); const sw = document.createElement('span');
+    sw.className = 'ce-sw'; sw.style.background = ce.color(m); s.append(sw, m); return s;
+  }));
+});
+dash.draw('sw0', (el) => { el.style.background = dash.colors[0]; });
+dash.draw('sw1', (el) => { el.style.background = dash.colors[1]; });
+
+dash.draw('levels-chart', (el) => {
+  const d = dash.data('levels');
+  if (d.status !== 'ok') return ce.notOk(el, d);
+  el.classList.remove('dash-skeleton');
+  el.replaceChildren();
+  const rows = d.data.filter((r) => r.level !== 'HIGH+LOW' && !isNaN(ce.num(r.avg_R)));
+  const levels = ['HIGH', 'LOW', 'NO TRADE'];
+  const W = el.clientWidth || 600, H = 260, m = {t: 10, r: 10, b: 28, l: 44};
+  const x0 = d3.scaleBand().domain(levels).range([m.l, W - m.r]).padding(0.25);
+  const x1 = d3.scaleBand().domain(ce.markets).range([0, x0.bandwidth()]).padding(0.1);
+  const lo = d3.min(rows, (r) => ce.num(r.avg_R_low)), hi = d3.max(rows, (r) => ce.num(r.avg_R_high));
+  const y = d3.scaleLinear().domain([Math.min(lo, 0), Math.max(hi, 0)]).nice().range([H - m.b, m.t]);
+  const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img')
+    .attr('aria-label', 'Average R per signal by level and market, with 95% intervals');
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(d3.format('+.1f')))
+    .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x0).tickSize(0))
+    .call((g) => g.select('path').remove());
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(0)).attr('y2', y(0)).style('stroke', 'var(--cds-chart-reference)');
+  const tip = ce.tip(el);
+  const g = svg.append('g').selectAll('g').data(rows).join('g')
+    .attr('transform', (r) => `translate(${x0(r.level) + x1(r.market)},0)`);
+  g.append('rect').attr('width', x1.bandwidth()).attr('y', (r) => y(Math.max(0, ce.num(r.avg_R))))
+    .attr('height', (r) => Math.abs(y(ce.num(r.avg_R)) - y(0))).style('fill', (r) => ce.color(r.market))
+    .on('mousemove', (ev, r) => tip.show(ev, [`${r.market}, ${r.level}`, `Avg R ${ce.sgn(r.avg_R)} (${ce.sgn(r.avg_R_low)} to ${ce.sgn(r.avg_R_high)})`, `${d3.format(',')(ce.num(r.signals))} signals, hit rate ${ce.pct(r.hit_rate)}`]))
+    .on('mouseleave', () => tip.hide());
+  g.append('line').attr('x1', x1.bandwidth() / 2).attr('x2', x1.bandwidth() / 2)
+    .attr('y1', (r) => y(ce.num(r.avg_R_low))).attr('y2', (r) => y(ce.num(r.avg_R_high))).style('stroke', 'var(--color-fg)');
+});
+
+dash.draw('levels-rows', (tb) => ce.rows(tb, dash.data('levels'), {
+  key: (r) => ce.key(r.market, r.level),
+  cells: [{f: (r) => r.market}, {left: true, f: (r) => r.level}, {f: (r) => d3.format(',')(ce.num(r.signals))},
+    {f: (r) => ce.pct(r.hit_rate)}, {f: (r) => ce.pct(r.hit_low)}, {f: (r) => ce.pct(r.hit_high)},
+    {f: (r) => ({text: ce.sgn(r.avg_R), cls: ce.num(r.avg_R) > 0 ? 'ce-ok' : ce.num(r.avg_R) < 0 ? 'ce-bad' : ''})},
+    {f: (r) => ce.pct(r.avg_return_after_costs, 2)}],
+}));
+
+dash.draw('equity-charts', (el) => {
+  const d = dash.data('equity');
+  if (d.status !== 'ok') return ce.notOk(el, d);
+  el.classList.remove('dash-skeleton');
+  el.replaceChildren();
+  const parse = d3.utcParse('%Y-%m-%d');
+  for (const mk of ce.markets) {
+    const rows = d.data.filter((r) => r.market === mk);
+    if (!rows.length) continue;
+    const box = document.createElement('div'); box.className = 'ce-mini'; box.style.position = 'relative';
+    const h = document.createElement('h3'); h.textContent = mk; box.appendChild(h);
+    el.appendChild(box);
+  }
+  const boxes = el.querySelectorAll('.ce-mini');
+  boxes.forEach((box) => {
+    const mk = box.querySelector('h3').textContent;
+    const rows = d.data.filter((r) => r.market === mk);
+    const series = [
+      {name: 'Engine, HIGH + LOW', color: dash.colors[0], pts: rows.filter((r) => r.portfolio === 'HIGH+LOW').map((r) => [parse(r.date), ce.num(r.engine)])},
+      {name: 'Engine, HIGH only', color: dash.colors[1], pts: rows.filter((r) => r.portfolio === 'HIGH').map((r) => [parse(r.date), ce.num(r.engine)])},
+      {name: 'Index', color: 'var(--cds-chart-reference)', pts: rows.filter((r) => r.portfolio === 'HIGH+LOW').map((r) => [parse(r.date), ce.num(r.index)])},
+    ];
+    const W = box.clientWidth || 300, H = 200, m = {t: 8, r: 8, b: 24, l: 38};
+    const all = series.flatMap((s) => s.pts);
+    const x = d3.scaleUtc().domain(d3.extent(all, (p) => p[0])).range([m.l, W - m.r]);
+    const y = d3.scaleLinear().domain(d3.extent(all, (p) => p[1])).nice().range([H - m.b, m.t]);
+    const svg = d3.select(box).append('svg').attr('width', W).attr('height', H).attr('role', 'img')
+      .attr('aria-label', `Growth of 1 rupee in the ${mk} market, engine vs index`);
+    svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(2, Math.floor(W / 80))).tickFormat(d3.utcFormat('%Y')))
+      .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+    svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(d3.format('.1f')))
+      .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(1)).attr('y2', y(1)).style('stroke', 'var(--cds-chart-grid)');
+    const line = d3.line().x((p) => x(p[0])).y((p) => y(p[1]));
+    for (const s of series) svg.append('path').attr('d', line(s.pts)).style('fill', 'none').style('stroke', s.color).style('stroke-width', 1.6);
+    const tip = ce.tip(box);
+    const bis = d3.bisector((p) => p[0]).center;
+    svg.append('rect').attr('x', m.l).attr('y', m.t).attr('width', W - m.l - m.r).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('mousemove', (ev) => {
+        const dt = x.invert(d3.pointer(ev)[0]);
+        tip.show(ev, [d3.utcFormat('%d %b %Y')(dt), ...series.map((s) => { const p = s.pts[bis(s.pts, dt)]; return `${s.name}: ${p ? d3.format('.2f')(p[1]) : '–'}`; })]);
+      })
+      .on('mouseleave', () => tip.hide());
+  });
+});
+
+dash.draw('portfolio-rows', (tb) => ce.rows(tb, dash.data('portfolio'), {
+  key: (r) => ce.key(r.market, r.portfolio),
+  cells: [{f: (r) => r.market}, {left: true, f: (r) => (r.portfolio === 'HIGH' ? 'HIGH only' : 'HIGH + LOW')}, {f: (r) => d3.format(',')(ce.num(r.trades))},
+    {f: (r) => ({text: ce.pct(r.total_return), cls: ce.num(r.total_return) > ce.num(r.index_total_return) ? 'ce-ok' : 'ce-bad'})},
+    {f: (r) => ce.pct(r.cagr)}, {f: (r) => ce.pct(r.max_drawdown)}, {f: (r) => ce.pct(r.index_total_return)}, {f: (r) => ce.pct(r.index_max_drawdown)}],
+}));
+
+dash.draw('cal-chart', (el) => {
+  const d = dash.data('calibration');
+  if (d.status !== 'ok') return ce.notOk(el, d);
+  el.classList.remove('dash-skeleton');
+  el.replaceChildren();
+  const W = el.clientWidth || 600, H = 260, m = {t: 10, r: 10, b: 32, l: 44};
+  const mx = Math.min(1, d3.max(d.data, (r) => Math.max(ce.num(r.predicted), ce.num(r.observed))) * 1.1);
+  const x = d3.scaleLinear().domain([0, mx]).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([0, mx]).range([H - m.b, m.t]);
+  const svg = d3.select(el).append('svg').attr('width', W).attr('height', H).attr('role', 'img')
+    .attr('aria-label', 'Predicted odds against observed hit rate for each market');
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(5).tickFormat(d3.format('.0%')))
+    .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(5).tickFormat(d3.format('.0%')))
+    .call((g) => g.selectAll('line,path').style('stroke', 'var(--cds-chart-axis)'));
+  svg.append('line').attr('x1', x(0)).attr('y1', y(0)).attr('x2', x(mx)).attr('y2', y(mx)).style('stroke', 'var(--cds-chart-reference)').style('stroke-dasharray', '4 3');
+  const tip = ce.tip(el);
+  for (const mk of ce.markets) {
+    const rows = d.data.filter((r) => r.market === mk).sort((a, b) => ce.num(a.predicted) - ce.num(b.predicted));
+    svg.append('path').attr('d', d3.line().x((r) => x(ce.num(r.predicted))).y((r) => y(ce.num(r.observed)))(rows))
+      .style('fill', 'none').style('stroke', ce.color(mk)).style('stroke-width', 1.5);
+    svg.append('g').selectAll('circle').data(rows).join('circle').attr('r', 4)
+      .attr('cx', (r) => x(ce.num(r.predicted))).attr('cy', (r) => y(ce.num(r.observed))).style('fill', ce.color(mk))
+      .on('mousemove', (ev, r) => tip.show(ev, [mk, `Predicted ${ce.pct(r.predicted)}, came true ${ce.pct(r.observed)}`, `${d3.format(',')(ce.num(r.n))} predictions`]))
+      .on('mouseleave', () => tip.hide());
+  }
+});
+
+dash.draw('gate-rows', (tb) => ce.rows(tb, dash.data('gate'), {
+  key: (r) => ce.key(r.market, r.rule),
+  cells: [{f: (r) => r.market}, {left: true, f: (r) => ce.RULES[r.rule] || r.rule}, {f: (r) => ({text: r.pass, cls: r.pass === 'pass' ? 'ce-ok' : 'ce-bad'})}],
+}));
+
+dash.draw('cost-rows', (tb) => ce.rows(tb, dash.data('costs'), {
+  key: (r) => ce.key(r.market, r.level, r.cost),
+  cells: [{f: (r) => r.market}, {left: true, f: (r) => r.level}, {f: (r) => r.cost},
+    {f: (r) => ({text: ce.pct(r.avg_return, 2), cls: ce.num(r.avg_return) > 0 ? 'ce-ok' : 'ce-bad'})}],
+}));
+
+dash.draw('summary-rows', (tb) => ce.rows(tb, dash.data('summary'), {
+  key: (r) => ce.key(r.market),
+  cells: [{f: (r) => r.market}, {f: (r) => d3.format(',')(ce.num(r.stock_days))}, {f: (r) => ce.pct(r.candidate_share, 0)},
+    {f: (r) => ce.pct(r.path_saving, 0)}, {f: (r) => d3.format(',')(ce.num(r.llm_calls_full))}, {f: (r) => d3.format(',')(ce.num(r.llm_calls_cascade))},
+    {f: (r) => d3.format('.1f')(ce.num(r.ece_pp))}, {f: (r) => ce.pct(r.conformal_coverage)}, {f: (r) => d3.format('.3f')(ce.num(r.auc_primary))}],
+}));
+
+dash.draw('replay-rows', (tb) => ce.rows(tb, dash.data('replay_levels'), {
+  key: (r) => ce.key(r.level),
+  cells: [{f: (r) => r.level}, {f: (r) => d3.format(',')(ce.num(r.signals))}, {f: (r) => ce.pct(r.hit_rate)}, {f: (r) => ce.sgn(r.avg_R)}],
+}));
+
+dash.draw('learning-rows', (tb) => ce.rows(tb, dash.data('learning'), {
+  key: (r) => ce.key(r.date, r.event, r.check || ''),
+  cells: [{f: (r) => r.date}, {left: true, f: (r) => (r.event === 'drop' ? 'check dropped' : r.event === 'restore' ? 'check restored' : 'monthly retrain')},
+    {left: true, f: (r) => r.check || ''}, {f: (r) => ce.pct(r.live_hit_rate)}, {f: (r) => ce.pct(r.backtest_hit_rate)}, {f: (r) => (r.outcomes ? r.outcomes : '')}],
+}));
+</script>

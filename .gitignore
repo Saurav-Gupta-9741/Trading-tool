@@ -1,0 +1,12 @@
+.env
+data/
+reports/cards/
+reports/demo/
+reports/*.parquet
+*.pkl
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.heavy.lock
+reports/dashboard/*.csv
