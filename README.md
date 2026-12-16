@@ -54,7 +54,14 @@ Benchmark: the Nifty 50 ETF (NIFTYBEES), +12.7% a year, worst fall -36%.
 |---|---|---|---|---|---|---|
 | v3 learned rules | 2,897 | 38.0% | -0.03R | 8.0 pts | -4.9% | -51% |
 | v5 + rolling recalibration | 5,127 | 36.8% | -0.07R | 4.1 pts | -7.7% | -64% |
-| **v6 + smooth odds (current)** | **3,614** | **40.7%** (39.1-42.3) | **+0.04R** (-0.01 to +0.09) | **3.4 pts** | **-3.3%** | **-46%** |
+| v6 + smooth odds | 3,614 | 40.7% (39.1-42.3) | +0.04R (-0.01 to +0.09) | 3.4 pts | -3.3% | -46% |
+| v7 + learned checks (off) | 2,153 | 33.0% | -0.19R | 3.8 pts | -4.9% | -47% |
+| **v8 + data fixes (current default)** | **4,196** | **36.5%** (35.1-38.0) | **-0.07R** (-0.12 to -0.03) | **3.7 pts** | **-6.9%** | **-55%** |
+| v9 = v8 + skill gate | 1,126 | 39.3% (36.4-42.1) | -0.02R (-0.11 to +0.07) | 3.7 pts | -2.7% | -27% |
+
+v8 looks worse than v6 mainly because it is more honest: real crashes and delisted stocks are now scored instead of
+quietly dropped. The skill gate (v9) cuts the number of trades by about three quarters and halves the worst fall, but
+it still loses money and does not beat the Nifty.
 
 Break-even hit rate is about 36-37% with a 2:1 target-to-stop. Against the plan's success gate v1.0: hit rate 55% or
 more **fails**, beats the Nifty after costs **fails**, smaller worst fall than the Nifty **fails**, odds error under 5
@@ -93,7 +100,9 @@ whose outcomes were already known: do higher odds really hit more often? It meas
 flip) and takes the cautious lower bound. If that lower bound is not above 0.5, the model has not shown skill, and every
 HIGH and LOW in that block becomes NO TRADE.
 
-Results: see the table below (being updated).
+Results: in India it helped (v9 above: worst fall -27% instead of -55%, -2.7% a year instead of -6.9%). In the US it
+hurt (HIGH average -0.16R with the gate vs +0.03R without), because skill seen in the past did not carry into the next
+block. So it stays **off** by default: neither setting has an edge after costs.
 
 ### World hard test: 500 US stocks
 
@@ -111,7 +120,12 @@ First result, 2015 to 2025, **before** this round's fixes:
   stocks.
 - The odds ranked **backwards** in the US: the group with the highest odds hit least often.
 
-In plain words: what little the model learned in India did not carry over to the US.
+After the fixes (us_v2): HIGH signals hit 38.8%, +0.03R (-0.04 to +0.09), portfolio -1.2% a year, worst fall -34%
+(the basket's was -42%). With the skill gate (us_v3): -0.16R, -2.8% a year. The odds still rank backwards out of
+sample (highest-odds group hit 31.8%, lowest-odds group 40.6%).
+
+In plain words: what little the model learned in India did not carry over to the US. The data is survivors only, which
+flatters every number above, so the real result would be somewhat worse.
 
 ### Data-cleaning fixes this round
 

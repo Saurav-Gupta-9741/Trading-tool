@@ -7,6 +7,8 @@
 from __future__ import annotations
 
 import numpy as np
+
+from ce.models.lgbm import threads
 import pandas as pd
 from sklearn.isotonic import IsotonicRegression
 
@@ -88,7 +90,7 @@ class PriceRange:
         from mapie.regression import SplitConformalRegressor
 
         reg = lgb.LGBMRegressor(n_estimators=200, learning_rate=0.03, num_leaves=15, min_child_samples=300,
-                                verbose=-1, n_jobs=4, random_state=seed).fit(X_fit, y_fit)
+                                verbose=-1, n_jobs=threads(), random_state=seed).fit(X_fit, y_fit)
         self.scr = SplitConformalRegressor(estimator=reg, confidence_level=self.confidence, prefit=True)
         self.scr.conformalize(X_cal, y_cal)
         return self
