@@ -1,0 +1,103 @@
+"""Cleaning: corporate-action adjustment, data checks, point-in-time universe."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+import pandas as pd
+
+PRICE_COLS = ["open", "high", "low", "close"]
+COMMON_RATIOS = np.array([1.5, 2.0, 3.0, 4.0, 5.0, 10.0])  # splits and bonuses (1:1 bonus = 2.0, 1:2 bonus = 1.5)
+
+
+def detect_corporate_actions(prices: pd.DataFrame, tol: float = 0.04) -> pd.DataFrame:
+    """Find overnight drops whose size matches a common split/bonus ratio AND whose volume jumps the same way.
+
+    Used when no official corporate-action file is available. A match needs both price and volume evidence so a real
+    crash is not mistaken for a split.
+    """
+    out = []
+    for sym, g in prices.sort_values("date").groupby("symbol", sort=False):
+        pc = g["close"].shift(1)
+        ratio = (pc / g["open"]).to_numpy()
+        vratio = (g["volume"] / g["volume"].rolling(20, min_periods=5).median().shift(1)).to_numpy()
+        for j in np.where(ratio > 1.4)[0]:
+            near = COMMON_RATIOS[np.argmin(np.abs(COMMON_RATIOS - ratio[j]))]
+            if abs(ratio[j] / near - 1) < tol and vratio[j] > near * 0.6:
+                out.append({"symbol": sym, "ex_date": g["date"].iloc[j], "ratio": float(near), "kind": "detected"})
+    return pd.DataFrame(out, columns=["symbol", "ex_date", "ratio", "kind"])
+
+
+def adjust_for_actions(prices: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
+    """Back-adjust prices (divide) and volumes (multiply) before each ex-date. Prices after the ex-date are untouched,
+    so today's price always matches what a broker shows today."""
+    df = prices.copy()
+    if actions is None or actions.empty:
+        return df
+    for a in actions.itertuples():
+        m = (df["symbol"] == a.symbol) & (df["date"] < a.ex_date)
+        df.loc[m, PRICE_COLS] = df.loc[m, PRICE_COLS] / a.ratio
+        df.loc[m, "volume"] = df.loc[m, "volume"] * a.ratio
+    if "traded_value" in df:
+        df["traded_value"] = df["close"] * df["volume"]
+    return df
+
+
+@dataclass
+class DataCheckReport:
+    rows: int = 0
+    symbols: int = 0
+    issues: dict = field(default_factory=dict)
+
+    @property
+    def ok(self) -> bool:
+        return all(v == 0 for k, v in self.issues.items() if k in {"duplicates", "nonpositive", "ohlc_inconsistent",
+                                                                    "unexplained_gaps"})
+
+
+def check_prices(df: pd.DataFrame, gap_limit: float = 0.35) -> DataCheckReport:
+    rep = DataCheckReport(rows=len(df), symbols=df["symbol"].nunique())
+    rep.issues["duplicates"] = int(df.duplicated(["date", "symbol"]).sum())
+    rep.issues["nonpositive"] = int((df[PRICE_COLS] <= 0).any(axis=1).sum())
+    lo_bad = df["low"] > df[["open", "close"]].min(axis=1) * (1 + 1e-9)
+    hi_bad = df["high"] < df[["open", "close"]].max(axis=1) * (1 - 1e-9)
+    rep.issues["ohlc_inconsistent"] = int((lo_bad | hi_bad).sum())
+    s = df.sort_values(["symbol", "date"])
+    gap = np.log(s["open"] / s.groupby("symbol")["close"].shift(1)).abs()
+    rep.issues["unexplained_gaps"] = int((gap > gap_limit).sum())
+    rep.issues["missing_volume"] = int(df["volume"].isna().sum())
+    return rep
+
+
+def clean_prices(raw: pd.DataFrame, actions: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame, DataCheckReport]:
+    df = raw.drop_duplicates(["date", "symbol"]).copy()
+    df["date"] = pd.to_datetime(df["date"])
+    detected = detect_corporate_actions(df)
+    if actions is not None and not actions.empty:
+        acts = actions.copy()
+        acts["ex_date"] = pd.to_datetime(acts["ex_date"])
+        # keep detections that the official file missed
+        key = set(zip(acts["symbol"], acts["ex_date"]))
+        extra = detected[[(s, d) not in key for s, d in zip(detected["symbol"], detected["ex_date"])]]
+        acts = pd.concat([acts, extra], ignore_index=True)
+    else:
+        acts = detected
+    df = adjust_for_actions(df, acts)
+    df = df.sort_values(["symbol", "date"]).reset_index(drop=True)
+    return df, acts, check_prices(df)
+
+
+def point_in_time_universe(prices: pd.DataFrame, size: int, window: int, min_history: int) -> pd.DataFrame:
+    """For each date, the top-`size` symbols by trailing mean traded value, using data up to and including that date.
+
+    Avoids survivorship bias: a stock that later crashed or was delisted is in the universe while it was liquid.
+    Returns long frame (date, symbol, in_universe).
+    """
+    df = prices[["date", "symbol", "traded_value"]].sort_values(["symbol", "date"]).copy()
+    g = df.groupby("symbol")["traded_value"]
+    df["liq"] = g.transform(lambda s: s.rolling(window, min_periods=window).mean())
+    df["age"] = df.groupby("symbol").cumcount() + 1
+    df.loc[df["age"] < min_history, "liq"] = np.nan
+    df["rank"] = df.groupby("date")["liq"].rank(ascending=False, method="first")
+    df["in_universe"] = df["rank"] <= size
+    return df[["date", "symbol", "in_universe"]]

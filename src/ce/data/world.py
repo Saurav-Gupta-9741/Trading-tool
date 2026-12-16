@@ -1,0 +1,248 @@
+"""Load a folder of per-stock daily OHLCV CSV files (one file per stock, e.g. a sparse clone of a public GitHub
+dataset of US stocks) into the dict format the engine uses, as ONE region with one trading calendar.
+
+Expected input (anything else in the folder is ignored):
+
+* price files: one CSV per stock, named ``<SYMBOL>.csv`` anywhere under the folder, with columns Date, Open, High,
+  Low, Close, Volume (any case; extra columns ignored). Prices must already be adjusted for splits (the loader does
+  not look for splits, so no corporate actions are produced and none are guessed from crashes).
+* optional symbol lists: CSVs with a Symbol and a Sector column (e.g. the NASDAQ screener lists, or the public S&P 500
+  constituents list with "GICS Sector"). They give each stock its sector; stocks with no sector get "UNKNOWN".
+  With no list at all every stock gets sector "ALL".
+
+What is built:
+
+* prices: date, symbol, open, high, low, close, volume, traded_value (close*volume), delivery_pct (NaN: no such data
+  outside India). Rows with bad dates, missing or non-positive prices, negative volume or high/low that do not contain
+  open/close are dropped (tiny float rounding is repaired instead).
+* index: an equal-weight index of the kept stocks. Day t's return is the mean of the stocks' close-to-close log
+  returns from day t-1 to day t (stocks that traded on both days only), so it uses same-day data and nothing later.
+  open = yesterday's index close times the mean overnight (close t-1 to open t) return.
+* macro: vix = 20-day realised volatility of that index, annualised in % (a proxy, not a real VIX); usdinr and crude
+  are NaN.
+* sectors: equal-weight sector indices built the same way; meta: symbol, sector (+ country when the list has it).
+
+Survivorship: the stock universe is whatever the files contain. A dataset built from today's listings holds only
+stocks that still trade, so backtests on it are flattered. The ``source`` table says so.
+
+Run: ``python -m ce.data.world FOLDER --source world_us --top 500``
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+log = logging.getLogger(__name__)
+
+PRICE_COLS = ["open", "high", "low", "close"]
+PRICE_FILE_COLS = {"date", "open", "high", "low", "close", "volume"}
+SYMBOL_COLS = ("symbol", "ticker", "code")
+SECTOR_COLS = ("gics sector", "sector")
+COUNTRY_COLS = ("country",)
+RET_CLIP = 0.25  # log-return clip for index / sector building (bad ticks should not move the whole index)
+
+
+def norm_symbol(s) -> str:
+    return str(s).strip().upper().replace("/", "-").replace(".", "-").replace(" ", "")
+
+
+def _cols(path: Path) -> list[str]:
+    try:
+        return [c.strip().lower() for c in pd.read_csv(path, nrows=0).columns]
+    except Exception:
+        return []
+
+
+def read_price_file(path: Path) -> tuple[pd.DataFrame, int]:
+    """One stock's CSV -> clean rows (date, symbol, open, high, low, close, volume) and the number of rows dropped."""
+    df = pd.read_csv(path, usecols=lambda c: c.strip().lower() in PRICE_FILE_COLS)
+    df.columns = [c.strip().lower() for c in df.columns]
+    n0 = len(df)
+    df["date"] = pd.to_datetime(df["date"], errors="coerce", utc=True).dt.tz_localize(None).dt.normalize()
+    for c in PRICE_COLS + ["volume"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce").astype("float64")
+    ok = df["date"].notna() & df[PRICE_COLS].notna().all(axis=1) & (df[PRICE_COLS] > 0).all(axis=1)
+    ok &= df["volume"].notna() & (df["volume"] >= 0) & np.isfinite(df[PRICE_COLS + ["volume"]]).all(axis=1)
+    df = df[ok].copy()
+    # high/low must contain open and close: repair float rounding (<0.5%), drop anything worse
+    hi_need = df[["open", "close", "high"]].max(axis=1)
+    lo_need = df[["open", "close", "low"]].min(axis=1)
+    bad = (hi_need > df["high"] * 1.005) | (lo_need < df["low"] * 0.995) | (df["high"] < df["low"])
+    df = df[~bad].copy()
+    df["high"], df["low"] = hi_need[~bad], lo_need[~bad]
+    df = df.drop_duplicates("date", keep="last").sort_values("date")
+    df.insert(1, "symbol", norm_symbol(path.stem))
+    return df[["date", "symbol", "open", "high", "low", "close", "volume"]].reset_index(drop=True), n0 - len(df)
+
+
+def scan_folder(folder: Path) -> tuple[list[Path], list[Path]]:
+    """Split the CSVs under ``folder`` into price files and symbol/sector lists by their header."""
+    prices, lists = [], []
+    for p in sorted(Path(folder).rglob("*.csv")):
+        cols = set(_cols(p))
+        if PRICE_FILE_COLS <= cols:
+            prices.append(p)
+        elif cols & set(SYMBOL_COLS) and cols & set(SECTOR_COLS):
+            lists.append(p)
+    return prices, lists
+
+
+def read_sector_lists(paths: list[Path]) -> pd.DataFrame:
+    """symbol -> sector (and country) from symbol lists; the first list that names a symbol wins."""
+    out = []
+    for p in paths:
+        m = pd.read_csv(p, dtype=str)
+        low = {c.strip().lower(): c for c in m.columns}
+        sym = next(low[c] for c in SYMBOL_COLS if c in low)
+        sec = next(low[c] for c in SECTOR_COLS if c in low)
+        cty = next((low[c] for c in COUNTRY_COLS if c in low), None)
+        f = pd.DataFrame({"symbol": m[sym].map(norm_symbol), "sector": m[sec].fillna("").str.strip(),
+                          "country": m[cty].fillna("").str.strip() if cty else ""})
+        out.append(f[f["symbol"] != ""])
+    if not out:
+        return pd.DataFrame(columns=["symbol", "sector", "country"])
+    m = pd.concat(out, ignore_index=True)
+    m["sector"] = m["sector"].replace("", np.nan)
+    m["_has"] = m["sector"].notna()
+    m = m.sort_values("_has", ascending=False, kind="stable").drop_duplicates("symbol").drop(columns="_has")
+    m["sector"] = m["sector"].fillna("UNKNOWN").str.upper().str.replace(r"[^A-Z0-9]+", "_", regex=True).str.strip("_")
+    return m.reset_index(drop=True)
+
+
+def ew_index(prices: pd.DataFrame, base: float = 1000.0, min_stocks: int = 1) -> pd.DataFrame:
+    """Equal-weight index (date, open, close, n). Day t uses only closes/opens of day t and day t-1 (the previous
+    date in the panel's own calendar); a stock missing on either day is left out of that day's average."""
+    c = prices.pivot(index="date", columns="symbol", values="close").sort_index()
+    o = prices.pivot(index="date", columns="symbol", values="open").reindex(c.index)
+    lc = np.log(c)
+    r = lc.diff().clip(-RET_CLIP, RET_CLIP)
+    ov = (np.log(o) - lc.shift(1)).clip(-RET_CLIP, RET_CLIP)
+    n = r.notna().sum(axis=1)
+    rm = r.mean(axis=1).where(n >= min_stocks, 0.0).fillna(0.0)
+    om = ov.mean(axis=1).where(n >= min_stocks, 0.0).fillna(0.0)
+    close = base * np.exp(rm.cumsum())
+    open_ = close.shift(1).fillna(base) * np.exp(om)
+    return pd.DataFrame({"date": c.index, "open": open_.to_numpy(), "close": close.to_numpy(),
+                         "n": n.to_numpy()}).reset_index(drop=True)
+
+
+def sector_series(prices: pd.DataFrame, meta: pd.DataFrame, base: float = 1000.0) -> pd.DataFrame:
+    """date + one equal-weight index per sector, each built like ``ew_index`` (same-day returns only)."""
+    p = prices.merge(meta[["symbol", "sector"]], on="symbol", how="inner")
+    p = p[p["sector"] != "UNKNOWN"]
+    days = pd.Index(sorted(prices["date"].unique()), name="date")
+    out = {}
+    for s, g in p.groupby("sector"):
+        c = g.pivot(index="date", columns="symbol", values="close").reindex(days)
+        r = np.log(c).diff().clip(-RET_CLIP, RET_CLIP).mean(axis=1).fillna(0.0)
+        out[s] = base * np.exp(r.cumsum())
+    return pd.DataFrame(out, index=days).reset_index()
+
+
+def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: int = 500, min_days: int = 2520,
+          rank_days: int = 252, sector_files: list[Path] | None = None, workers: int = 4,
+          region: str = "world_us") -> dict:
+    """Read every price file under ``folder``, keep stocks with at least ``min_days`` rows in [start, end], keep the
+    ``top`` by median traded value over their last ``rank_days`` rows, and build index / macro / sectors / meta."""
+    price_files, lists = scan_folder(folder)
+    lists += [Path(p) for p in (sector_files or [])]
+    if not price_files:
+        raise FileNotFoundError(f"no price CSVs (Date, Open, High, Low, Close, Volume) under {folder}")
+    t0, t1 = pd.Timestamp(start), pd.Timestamp(end) if end else None
+    dropped = 0
+    frames = []
+
+    def one(p):
+        try:
+            return read_price_file(p)
+        except Exception as e:  # a corrupt file must not stop the whole build
+            log.warning("skip %s: %s", p, e)
+            return None, 0
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        for df, nd in ex.map(one, price_files):
+            if df is None:
+                continue
+            dropped += nd
+            df = df[(df["date"] >= t0) & ((df["date"] <= t1) if t1 is not None else True)]
+            if len(df) >= min_days:
+                frames.append(df)
+    if not frames:
+        raise RuntimeError(f"no stock in {folder} has {min_days} good rows from {start}")
+    # duplicate symbols (same ticker in two folders): keep the longer history
+    frames.sort(key=len, reverse=True)
+    seen, uniq = set(), []
+    for f in frames:
+        s = f["symbol"].iat[0]
+        if s not in seen:
+            seen.add(s)
+            uniq.append(f)
+    liq = {f["symbol"].iat[0]: float((f["close"] * f["volume"]).tail(rank_days).median()) for f in uniq}
+    keep = set(sorted(liq, key=liq.get, reverse=True)[:top])
+    prices = pd.concat([f for f in uniq if f["symbol"].iat[0] in keep], ignore_index=True)
+    prices["traded_value"] = prices["close"] * prices["volume"]
+    prices["delivery_pct"] = np.nan
+    prices = prices.sort_values(["symbol", "date"]).reset_index(drop=True)
+
+    m = read_sector_lists(lists)
+    meta = pd.DataFrame({"symbol": sorted(keep)})
+    if len(m):
+        meta = meta.merge(m, on="symbol", how="left")
+        meta["sector"] = meta["sector"].fillna("UNKNOWN")
+        meta["country"] = meta["country"].fillna("")
+    else:
+        meta["sector"] = "ALL"
+    idx = ew_index(prices)
+    index = idx[["date", "open", "close"]]
+    r = np.log(index["close"]).diff()
+    vix = r.rolling(20, min_periods=15).std() * np.sqrt(252) * 100
+    macro = pd.DataFrame({"date": index["date"], "vix": vix, "usdinr": np.nan, "crude": np.nan})
+    sectors = sector_series(prices, meta)
+
+    from ce.data.clean import check_prices
+
+    rep = check_prices(prices)
+    info = {"region": region, "files": len(price_files), "symbol_lists": [p.name for p in lists],
+            "stocks_with_enough_history": len(uniq), "symbols_kept": int(prices["symbol"].nunique()),
+            "rows": int(len(prices)), "bad_rows_dropped": int(dropped),
+            "first_date": str(prices["date"].min().date()), "last_date": str(prices["date"].max().date()),
+            "stocks_ending_before_last_date": int((prices.groupby("symbol")["date"].max() < prices["date"].max()).sum()),
+            "sectors": {k: int(v) for k, v in meta["sector"].value_counts().items()}, "data_checks": rep.issues}
+    source = (f"{region}: per-stock daily CSVs (pre-adjusted, yfinance-style) from {folder.name}, "
+              f"{info['first_date']} to {info['last_date']}, {info['symbols_kept']} stocks chosen by recent traded "
+              f"value. SURVIVORSHIP-BIASED: only stocks still listed when the dataset was made. Index = equal-weight "
+              f"index of these stocks; vix = its 20-day realised vol (not a real VIX).")
+    return {"prices": prices, "corp_actions": pd.DataFrame(columns=["symbol", "ex_date", "ratio", "kind"]),
+            "index": index, "macro": macro, "sectors": sectors, "meta": meta,
+            "results_calendar": pd.DataFrame(columns=["symbol", "date"]),
+            "source": pd.DataFrame({"source": [source], "checks": [json.dumps(info, default=str)]}), "_info": info}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m ce.data.world", description="build a world-region dataset from a "
+                                 "folder of per-stock daily CSVs and save it under data/clean/<source>")
+    ap.add_argument("folder")
+    ap.add_argument("--source", default="world_us")
+    ap.add_argument("--start", default="2010-01-01")
+    ap.add_argument("--end", default=None)
+    ap.add_argument("--top", type=int, default=500)
+    ap.add_argument("--min-days", type=int, default=2520, help="good rows needed in [start, end] (2520 = ~10 years)")
+    ap.add_argument("--sectors", nargs="*", default=[], help="extra symbol/sector CSVs")
+    a = ap.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    from ce.data import store
+
+    d = build(Path(a.folder), a.start, a.end, a.top, a.min_days, sector_files=a.sectors, region=a.source)
+    info = d.pop("_info")
+    store.save(d, a.source)
+    print(json.dumps(info, indent=1, default=str))
+
+
+if __name__ == "__main__":
+    main()

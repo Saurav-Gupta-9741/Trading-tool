@@ -55,6 +55,8 @@ class LiveModel:
     rules: dict | None = None
     recal: object | None = None      # re-maps raw odds to the real record of resolved signals
     regime: str = "any"
+    specialists: dict | None = None  # learned smart-money / cross-market checks (None = old hand rules)
+    vote_margins: dict | None = None  # learned vote margins per check (None = fixed 0.03)
 
 
 def _model_dir(s: Settings) -> Path:
@@ -85,7 +87,9 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     cal["candidate"] = (cal.groupby("date")["p_primary"].rank(ascending=False, method="first") <= s.candidates_per_day).to_numpy()
     base = float(fit["label"].mean())
     la = LookalikeIndex().fit(fit, cal["date"].min())
-    cal = score_candidates(cal, base, la, prices, s)
+    sp_cal = ck.fit_specialists(fit, s) if s.learned_checks else None
+    cal, margins = score_candidates(cal, base, la, prices, s, specialists=sp_cal, return_margins=True)
+    sp_live = ck.fit_specialists(df, s) if s.learned_checks else None
     rates = {c: float(cal.loc[cal[f"v_{c}"] == 1, "label"].mean()) for c in VOTING if (cal[f"v_{c}"] == 1).sum() >= 30}
     st = Stacker({c: 1.0 for c in VOTING} | {"llm_judge": 1.0 if s.use_llm else 0.0}).fit(cal)
     cal_prob = st.prob(cal)
@@ -115,7 +119,7 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed)
     lm = LiveModel(str(df["date"].max().date()), primary, st, pr, thr_low, thr_high, base, rates, cols,
                    float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout,
-                   rules.high_frac, rules.low_frac, rules.as_dict(), recal, rules.regime)
+                   rules.high_frac, rules.low_frac, rules.as_dict(), recal, rules.regime, sp_live, margins)
     blob = pickle.dumps(lm)
     h = hashlib.sha256(blob).hexdigest()
     path = _model_dir(s) / f"model_{h[:12]}.pkl"
@@ -124,7 +128,10 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     ledger.append("model_change", {"event": "retrain", "reason": reason, "as_of": str(as_of.date()), "model_file": path.name, "sha256": h,
                                    "trained_on_until": lm.trained_on_until, "uses_holdout": use_holdout,
                                    "thr_low": thr_low, "thr_high": thr_high, "check_backtest_rates": rates, "rules": rules.as_dict(),
-                                   "stacker_weights": st.weights()})
+                                   "stacker_weights": st.weights(),
+                                   "vote_margins": None if margins is None else {k: (None if not np.isfinite(v) else v)
+                                                                                 for k, v in margins.items()},
+                                   "specialists": None if sp_live is None else {k: v.coefs() for k, v in sp_live.items()}})
     return lm
 
 
@@ -136,7 +143,10 @@ def load_live(s: Settings) -> LiveModel | None:
 
 
 def score_candidates(part: pd.DataFrame, base: float, la: LookalikeIndex, prices: pd.DataFrame, s: Settings,
-                     dropped: set | None = None) -> pd.DataFrame:
+                     dropped: set | None = None, specialists: dict | None = None, margins: dict | None = None,
+                     return_margins: bool = False):
+    """Score every check on the top-K candidates and set the votes. With learned specialists, ``margins`` None means
+    learn them from this block's candidate scores (training only); live scoring passes the stored ones."""
     import zlib
 
     dropped = dropped or set()
@@ -146,7 +156,9 @@ def score_candidates(part: pd.DataFrame, base: float, la: LookalikeIndex, prices
     part["s_primary"] = logit(part["p_primary"])
     for c in VOTING:
         part[f"s_{c}"], part[f"v_{c}"] = 0.0, 0.0
+    part["p_paths"], part["la_win"] = np.nan, np.nan
     sub = part[part["candidate"]]
+    la_base = la.base
     if len(sub):
         px = {k: g.sort_values("date") for k, g in prices[prices["symbol"].isin(sub["symbol"].unique())].groupby("symbol")}
         pp = []
@@ -158,16 +170,13 @@ def score_candidates(part: pd.DataFrame, base: float, la: LookalikeIndex, prices
         pp = np.array(pp)
         part.loc[sub.index, "p_paths"] = pp
         part.loc[sub.index, "s_paths"] = np.nan_to_num(pp - base)
-        part.loc[sub.index, "v_paths"] = ck.vote_from_prob(pp, base)
         q = la.query(sub)
         part.loc[sub.index, "la_win"] = q["la_win"]
-        part.loc[sub.index, "s_lookalike"] = np.nan_to_num(q["la_win"].to_numpy() - la.base)
-        part.loc[sub.index, "v_lookalike"] = ck.vote_from_prob(q["la_win"].to_numpy(), la.base)
-    part["s_smart_money"], part["v_smart_money"] = ck.smart_money(part)
-    part["s_cross_market"], part["v_cross_market"] = ck.cross_market(part)
+        part.loc[sub.index, "s_lookalike"] = np.nan_to_num(q["la_win"].to_numpy() - la_base)
+    part, margins = ck.apply_votes(part, {"paths": base, "lookalike": la_base}, s, specialists, margins)
     for c in dropped:
         part[f"v_{c}"] = 0.0
-    return part
+    return (part, margins) if return_margins else part
 
 
 WHY = {"paths": ("simulated futures favour the target", "simulated futures favour the stop"),
@@ -217,7 +226,8 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
         lib = lib[research_mask(lib, holdout_start(panel["date"], s.holdout_months))]
     la = LookalikeIndex().fit(lib, as_of)
     dropped = current_drops(ledger)
-    today = score_candidates(today, lm.base, la, prices, s, dropped)
+    today = score_candidates(today, lm.base, la, prices, s, dropped, specialists=getattr(lm, "specialists", None),
+                             margins=getattr(lm, "vote_margins", None))
     lm.stacker.active.update({c: 0.0 for c in dropped})
     today["prob_raw"] = lm.stacker.prob(today)
     rc = getattr(lm, "recal", None)

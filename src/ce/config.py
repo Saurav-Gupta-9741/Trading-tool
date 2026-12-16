@@ -74,6 +74,17 @@ class Settings:
     tune_min_signals: int = 40          # a rule needs this many past signals before it can be picked
     tune_lookback_days: int = 750       # trading days of resolved outcomes used for tuning
 
+    # --- learned checks. When on, smart money and cross-market are small logistic "specialists" fitted per fold on
+    # training rows only (signs and weights from the data, not hand-set), and every check's vote margin is
+    # vote_margin_sd x the SD of its scores on the fold's calibration candidates (no labels used). Off = the old
+    # hand-set rules and fixed 0.03 margin. Tested on real NSE data 2015-2025 (v7 vs v6): learned checks were WORSE
+    # (HIGH avg R -0.19 vs +0.04, ECE 3.8 vs 3.4 pp; labels also changed slightly between the runs), so off by default.
+    learned_checks: bool = False
+    vote_margin_sd: float = 0.5         # a check votes when its score is >= half its own spread away from base
+    specialist_Cs: tuple = (0.001, 0.01, 0.1, 1.0)  # L2 strengths; picked on a time-ordered, embargoed split
+    specialist_winsor_q: float = 0.01   # features clipped at the training rows' 1st / 99th percentiles
+    specialist_val_share: float = 0.25  # later share of training dates used to pick the L2 strength
+
     # --- path sampler (check 1)
     paths_initial: int = 200
     paths_max: int = 1000

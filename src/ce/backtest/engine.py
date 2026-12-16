@@ -102,28 +102,26 @@ def _candidates(df: pd.DataFrame, k: int) -> np.ndarray:
     return (r <= k).to_numpy()
 
 
-def _score_checks(part: pd.DataFrame, base: float, la: LookalikeIndex, pc: PathCache, s: Settings) -> pd.DataFrame:
+def _score_checks(part: pd.DataFrame, base: float, la: LookalikeIndex, pc: PathCache, s: Settings,
+                  specialists: dict | None = None, margins: dict | None = None) -> tuple[pd.DataFrame, dict | None]:
+    """Score every check and set its vote. Returns the scored block and the vote margins used (learned from this
+    block's candidates when ``margins`` is None and ``s.learned_checks`` is on; None when the old fixed rules run)."""
     part = part.copy()
     part["s_primary"] = logit(part["p_primary"])
     for c in VOTING:
         part[f"s_{c}"] = 0.0
         part[f"v_{c}"] = 0.0
+    part["p_paths"], part["la_win"] = np.nan, np.nan
     cand = part["candidate"].to_numpy(bool)
     sub = part[cand]
     if len(sub):
         pp = np.array([pc.prob(sy, d, a, base) for sy, d, a in zip(sub["symbol"], sub["date"], sub["atr"])])
         part.loc[sub.index, "p_paths"] = pp
         part.loc[sub.index, "s_paths"] = np.nan_to_num(pp - base)
-        part.loc[sub.index, "v_paths"] = ck.vote_from_prob(pp, base)
         q = la.query(sub)
         part.loc[sub.index, "la_win"] = q["la_win"]
         part.loc[sub.index, "s_lookalike"] = np.nan_to_num(q["la_win"].to_numpy() - la.base)
-        part.loc[sub.index, "v_lookalike"] = ck.vote_from_prob(q["la_win"].to_numpy(), la.base)
-    sm_s, sm_v = ck.smart_money(part)
-    cm_s, cm_v = ck.cross_market(part)
-    part["s_smart_money"], part["v_smart_money"] = sm_s, sm_v
-    part["s_cross_market"], part["v_cross_market"] = cm_s, cm_v
-    return part
+    return ck.apply_votes(part, {"paths": base, "lookalike": la.base}, s, specialists, margins)
 
 
 def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: int | None = None,
@@ -164,8 +162,12 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
         test["candidate"] = _candidates(test, s.candidates_per_day)
         la_cal = LookalikeIndex().fit(fit, cal["date"].min())
         la_test = LookalikeIndex().fit(train, f.test_start)
-        cal = _score_checks(cal, base, la_cal, pc, s)
-        test = _score_checks(test, base, la_test, pc, s)
+        # learned specialists: the cal block is scored by ones fitted on `fit`, the test block by ones fitted on
+        # all of `train` (same pattern as the primary model); vote margins are learned on cal and reused on test
+        sp_cal = ck.fit_specialists(fit, s) if s.learned_checks else None
+        sp_test = ck.fit_specialists(train, s) if s.learned_checks else None
+        cal, margins = _score_checks(cal, base, la_cal, pc, s, sp_cal)
+        test, _ = _score_checks(test, base, la_test, pc, s, sp_test, margins)
 
         # learning loop inside the backtest: judge each check on the previous fold's resolved test outcomes
         if not decay.backtest_rate:
@@ -225,7 +227,12 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
         finfo.append({"fold": f.k, "test_start": str(f.test_start.date()), "test_end": str(f.test_end.date()),
                       "n_train": len(train), "n_test": len(test), "base_rate": base, "thr_low": thr_low,
                       "thr_high": thr_high, "breakeven": be, "n_active": n_active,
-                      "dropped": sorted(decay.dropped), "weights": st.weights(), "rules": rules.as_dict(), "recalibrated": recal.cal is not None,
+                      "dropped": sorted(decay.dropped), "weights": st.weights(),
+                      "vote_margins": None if margins is None else {k: (None if not np.isfinite(v) else round(v, 5))
+                                                                    for k, v in margins.items()},
+                      "specialists": None if sp_test is None else {k: v.coefs() for k, v in sp_test.items()},
+                      "vote_share": {c: round(float((test.loc[test["candidate"], f"v_{c}"] != 0).mean()), 3)
+                                     for c in VOTING} if test["candidate"].any() else None, "rules": rules.as_dict(), "recalibrated": recal.cal is not None,
                       "n_high": int((test["level"] == "HIGH").sum()), "n_low": int((test["level"] == "LOW").sum()),
                       "hit_high": float(test.loc[test["level"] == "HIGH", "label"].mean()) if (test["level"] == "HIGH").any() else None})
         log.info("fold %s %s..%s high=%s", f.k, f.test_start.date(), f.test_end.date(), finfo[-1]["n_high"])

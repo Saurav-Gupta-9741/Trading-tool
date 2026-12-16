@@ -1,0 +1,869 @@
+{
+ "info": {
+  "cutoff": "2025-11-04",
+  "rows_in": 248562,
+  "rows_used": 246580,
+  "dropped_after_cutoff": 0,
+  "dropped_outcome_after_cutoff": 1982,
+  "min_signals": 30,
+  "r_interval": "95% bootstrap resampling whole days (1000 draws, seed 0)",
+  "hit_interval": "Wilson 95%",
+  "calib_gap": "mean prob minus mean label; positive = over-confident",
+  "notes": []
+ },
+ "windows": [
+  {
+   "name": "full_period",
+   "kind": "all",
+   "start": "2015-06-22",
+   "end": "2025-10-06",
+   "description": "Whole research period (reference)",
+   "days": 2472,
+   "stock_days": 246580,
+   "baseline_all": {
+    "n": 246580,
+    "hit_rate": 0.3256,
+    "avg_r": -0.1181
+   },
+   "baseline_candidates": {
+    "n": 37080,
+    "hit_rate": 0.3581,
+    "avg_r": -0.0815
+   },
+   "HIGH": {
+    "n": 3614,
+    "hit_rate": 0.4073,
+    "hit_ci95": [
+     0.3914,
+     0.4234
+    ],
+    "avg_r": 0.0414,
+    "avg_r_ci95": [
+     -0.0223,
+     0.1093
+    ],
+    "mean_prob": 0.3923,
+    "calib_gap": -0.015
+   },
+   "LOW": {
+    "n": 1429,
+    "hit_rate": 0.3583,
+    "hit_ci95": [
+     0.3338,
+     0.3835
+    ],
+    "avg_r": -0.1043,
+    "avg_r_ci95": [
+     -0.2157,
+     0.001
+    ],
+    "mean_prob": 0.3856,
+    "calib_gap": 0.0273
+   },
+   "high_beats_baseline": true,
+   "high_beats_candidates": true,
+   "verdict": "HIGH clearly beat baseline",
+   "n_signals": 5043
+  },
+  {
+   "name": "china_commodity_2015_16",
+   "kind": "calendar",
+   "start": "2015-08-01",
+   "end": "2016-02-29",
+   "description": "China devaluation / commodity sell-off, Aug 2015 - Feb 2016",
+   "in_data": true,
+   "days": 141,
+   "stock_days": 14083,
+   "baseline_all": {
+    "n": 14083,
+    "hit_rate": 0.2375,
+    "avg_r": -0.3605
+   },
+   "baseline_candidates": {
+    "n": 2115,
+    "hit_rate": 0.2577,
+    "avg_r": -0.3516
+   },
+   "HIGH": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "LOW": {
+    "n": 87,
+    "hit_rate": 0.1724,
+    "hit_ci95": [
+     0.1074,
+     0.2652
+    ],
+    "avg_r": -0.6653,
+    "avg_r_ci95": [
+     -0.8911,
+     -0.3754
+    ],
+    "mean_prob": 0.4246,
+    "calib_gap": 0.2522
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 87
+  },
+  {
+   "name": "demonetisation_2016",
+   "kind": "calendar",
+   "start": "2016-11-09",
+   "end": "2016-12-30",
+   "description": "Demonetisation shock, Nov - Dec 2016",
+   "in_data": true,
+   "days": 37,
+   "stock_days": 3678,
+   "baseline_all": {
+    "n": 3678,
+    "hit_rate": 0.2716,
+    "avg_r": -0.1971
+   },
+   "baseline_candidates": {
+    "n": 555,
+    "hit_rate": 0.3279,
+    "avg_r": -0.0822
+   },
+   "HIGH": {
+    "n": 40,
+    "hit_rate": 0.475,
+    "hit_ci95": [
+     0.3294,
+     0.625
+    ],
+    "avg_r": 0.3202,
+    "avg_r_ci95": [
+     -0.2185,
+     0.725
+    ],
+    "mean_prob": 0.3828,
+    "calib_gap": -0.0922
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "high_beats_baseline": true,
+   "high_beats_candidates": true,
+   "verdict": "HIGH beat baseline (not clearly)",
+   "n_signals": 40
+  },
+  {
+   "name": "ilfs_nbfc_2018",
+   "kind": "calendar",
+   "start": "2018-09-01",
+   "end": "2018-10-31",
+   "description": "IL&FS default and NBFC credit crisis, Sep - Oct 2018",
+   "in_data": true,
+   "days": 37,
+   "stock_days": 3700,
+   "baseline_all": {
+    "n": 3700,
+    "hit_rate": 0.2173,
+    "avg_r": -0.3712
+   },
+   "baseline_candidates": {
+    "n": 555,
+    "hit_rate": 0.2991,
+    "avg_r": -0.1624
+   },
+   "HIGH": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 0
+  },
+  {
+   "name": "covid_crash_2020",
+   "kind": "calendar",
+   "start": "2020-02-20",
+   "end": "2020-03-31",
+   "description": "COVID crash, 20 Feb - 31 Mar 2020",
+   "in_data": true,
+   "days": 27,
+   "stock_days": 2696,
+   "baseline_all": {
+    "n": 2696,
+    "hit_rate": 0.1869,
+    "avg_r": -0.3972
+   },
+   "baseline_candidates": {
+    "n": 405,
+    "hit_rate": 0.2272,
+    "avg_r": -0.3405
+   },
+   "HIGH": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 0
+  },
+  {
+   "name": "covid_rebound_2020",
+   "kind": "calendar",
+   "start": "2020-04-01",
+   "end": "2020-12-31",
+   "description": "COVID rebound, Apr - Dec 2020",
+   "in_data": true,
+   "days": 186,
+   "stock_days": 18559,
+   "baseline_all": {
+    "n": 18559,
+    "hit_rate": 0.4126,
+    "avg_r": 0.205
+   },
+   "baseline_candidates": {
+    "n": 2790,
+    "hit_rate": 0.4638,
+    "avg_r": 0.3117
+   },
+   "HIGH": {
+    "n": 73,
+    "hit_rate": 0.6438,
+    "hit_ci95": [
+     0.5293,
+     0.744
+    ],
+    "avg_r": 0.7971,
+    "avg_r_ci95": [
+     0.549,
+     1.0517
+    ],
+    "mean_prob": 0.3912,
+    "calib_gap": -0.2527
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "high_beats_baseline": true,
+   "high_beats_candidates": true,
+   "verdict": "HIGH clearly beat baseline",
+   "n_signals": 73
+  },
+  {
+   "name": "rate_hikes_ukraine_2022",
+   "kind": "calendar",
+   "start": "2022-01-03",
+   "end": "2022-06-30",
+   "description": "Rate hikes and Ukraine war drawdown, Jan - Jun 2022",
+   "in_data": true,
+   "days": 118,
+   "stock_days": 11776,
+   "baseline_all": {
+    "n": 11776,
+    "hit_rate": 0.2578,
+    "avg_r": -0.338
+   },
+   "baseline_candidates": {
+    "n": 1770,
+    "hit_rate": 0.2927,
+    "avg_r": -0.24
+   },
+   "HIGH": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "LOW": {
+    "n": 148,
+    "hit_rate": 0.2973,
+    "hit_ci95": [
+     0.2295,
+     0.3753
+    ],
+    "avg_r": -0.2724,
+    "avg_r_ci95": [
+     -0.5653,
+     0.044
+    ],
+    "mean_prob": 0.3817,
+    "calib_gap": 0.0844
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 148
+  },
+  {
+   "name": "adani_hindenburg_2023",
+   "kind": "calendar",
+   "start": "2023-01-24",
+   "end": "2023-02-28",
+   "description": "Adani short-seller report, late Jan - Feb 2023",
+   "in_data": true,
+   "days": 24,
+   "stock_days": 2400,
+   "baseline_all": {
+    "n": 2400,
+    "hit_rate": 0.2062,
+    "avg_r": -0.4713
+   },
+   "baseline_candidates": {
+    "n": 360,
+    "hit_rate": 0.1806,
+    "avg_r": -0.6574
+   },
+   "HIGH": {
+    "n": 11,
+    "hit_rate": 0.1818,
+    "hit_ci95": [
+     0.0514,
+     0.477
+    ],
+    "avg_r": -0.6445,
+    "avg_r_ci95": [
+     -1.1969,
+     0.1429
+    ],
+    "mean_prob": 0.373,
+    "calib_gap": 0.1911
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 11
+  },
+  {
+   "name": "election_result_day_2024",
+   "kind": "calendar",
+   "start": "2024-06-04",
+   "end": "2024-06-04",
+   "description": "2024 general election result day, 4 Jun 2024",
+   "in_data": true,
+   "days": 1,
+   "stock_days": 100,
+   "baseline_all": {
+    "n": 100,
+    "hit_rate": 0.5,
+    "avg_r": 0.3962
+   },
+   "baseline_candidates": {
+    "n": 15,
+    "hit_rate": 0.8,
+    "avg_r": 1.2414
+   },
+   "HIGH": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 0
+  },
+  {
+   "name": "election_result_week_2024",
+   "kind": "calendar",
+   "start": "2024-06-03",
+   "end": "2024-06-07",
+   "description": "2024 general election result week, 3 - 7 Jun 2024",
+   "in_data": true,
+   "days": 5,
+   "stock_days": 500,
+   "baseline_all": {
+    "n": 500,
+    "hit_rate": 0.42,
+    "avg_r": 0.377
+   },
+   "baseline_candidates": {
+    "n": 75,
+    "hit_rate": 0.56,
+    "avg_r": 0.5682
+   },
+   "HIGH": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 0
+  },
+  {
+   "name": "fpi_correction_2024_25",
+   "kind": "calendar",
+   "start": "2024-09-27",
+   "end": "2025-03-31",
+   "description": "Sep 2024 - Mar 2025 correction (FPI selling)",
+   "in_data": true,
+   "days": 121,
+   "stock_days": 12012,
+   "baseline_all": {
+    "n": 12012,
+    "hit_rate": 0.2477,
+    "avg_r": -0.3943
+   },
+   "baseline_candidates": {
+    "n": 1815,
+    "hit_rate": 0.2689,
+    "avg_r": -0.3982
+   },
+   "HIGH": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 0
+  },
+  {
+   "name": "vol_pit_top5",
+   "kind": "data",
+   "start": "2015-08-24",
+   "end": "2021-02-26",
+   "description": "Days whose own point-in-time volatility percentile was >= 95%",
+   "in_data": true,
+   "days": 99,
+   "stock_days": 9895,
+   "baseline_all": {
+    "n": 9895,
+    "hit_rate": 0.3681,
+    "avg_r": 0.2005
+   },
+   "baseline_candidates": {
+    "n": 1485,
+    "hit_rate": 0.4141,
+    "avg_r": 0.2578
+   },
+   "HIGH": {
+    "n": 11,
+    "hit_rate": 0.4545,
+    "hit_ci95": [
+     0.2127,
+     0.7199
+    ],
+    "avg_r": 0.2322,
+    "avg_r_ci95": [
+     -1.1074,
+     0.732
+    ],
+    "mean_prob": 0.3895,
+    "calib_gap": -0.065
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 11
+  },
+  {
+   "name": "vol_worst5pct_days",
+   "kind": "data",
+   "start": "2015-08-24",
+   "end": "2022-03-16",
+   "description": "Worst 5% of days in the sample by volatility percentile (>= 0.930)",
+   "in_data": true,
+   "days": 124,
+   "stock_days": 12394,
+   "baseline_all": {
+    "n": 12394,
+    "hit_rate": 0.3601,
+    "avg_r": 0.1546
+   },
+   "baseline_candidates": {
+    "n": 1860,
+    "hit_rate": 0.4172,
+    "avg_r": 0.2467
+   },
+   "HIGH": {
+    "n": 51,
+    "hit_rate": 0.5294,
+    "hit_ci95": [
+     0.3952,
+     0.6595
+    ],
+    "avg_r": 0.4767,
+    "avg_r_ci95": [
+     -0.0289,
+     0.9632
+    ],
+    "mean_prob": 0.3935,
+    "calib_gap": -0.1359
+   },
+   "LOW": {
+    "n": 1,
+    "hit_rate": 0.0,
+    "hit_ci95": [
+     0.0,
+     0.7935
+    ],
+    "avg_r": -1.1048,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": 0.4213,
+    "calib_gap": 0.4213
+   },
+   "high_beats_baseline": true,
+   "high_beats_candidates": true,
+   "verdict": "HIGH beat baseline (not clearly)",
+   "n_signals": 52
+  },
+  {
+   "name": "market_below_ma200",
+   "kind": "data",
+   "start": "2015-06-22",
+   "end": "2025-04-25",
+   "description": "Market index below its 200-day average",
+   "in_data": true,
+   "days": 549,
+   "stock_days": 54783,
+   "baseline_all": {
+    "n": 54783,
+    "hit_rate": 0.3493,
+    "avg_r": 0.001
+   },
+   "baseline_candidates": {
+    "n": 8235,
+    "hit_rate": 0.3801,
+    "avg_r": 0.0453
+   },
+   "HIGH": {
+    "n": 75,
+    "hit_rate": 0.44,
+    "hit_ci95": [
+     0.3333,
+     0.5525
+    ],
+    "avg_r": 0.1811,
+    "avg_r_ci95": [
+     -0.1927,
+     0.523
+    ],
+    "mean_prob": 0.3851,
+    "calib_gap": -0.0549
+   },
+   "LOW": {
+    "n": 140,
+    "hit_rate": 0.2071,
+    "hit_ci95": [
+     0.1483,
+     0.2817
+    ],
+    "avg_r": -0.5062,
+    "avg_r_ci95": [
+     -0.7138,
+     -0.2628
+    ],
+    "mean_prob": 0.4152,
+    "calib_gap": 0.208
+   },
+   "high_beats_baseline": true,
+   "high_beats_candidates": true,
+   "verdict": "HIGH beat baseline (not clearly)",
+   "n_signals": 215
+  },
+  {
+   "name": "market_above_ma200",
+   "kind": "data",
+   "start": "2015-06-23",
+   "end": "2025-10-06",
+   "description": "Market index above its 200-day average",
+   "in_data": true,
+   "days": 1922,
+   "stock_days": 191746,
+   "baseline_all": {
+    "n": 191746,
+    "hit_rate": 0.3188,
+    "avg_r": -0.1521
+   },
+   "baseline_candidates": {
+    "n": 28830,
+    "hit_rate": 0.3519,
+    "avg_r": -0.117
+   },
+   "HIGH": {
+    "n": 3539,
+    "hit_rate": 0.4066,
+    "hit_ci95": [
+     0.3905,
+     0.4229
+    ],
+    "avg_r": 0.0384,
+    "avg_r_ci95": [
+     -0.0327,
+     0.1021
+    ],
+    "mean_prob": 0.3924,
+    "calib_gap": -0.0142
+   },
+   "LOW": {
+    "n": 1289,
+    "hit_rate": 0.3747,
+    "hit_ci95": [
+     0.3487,
+     0.4015
+    ],
+    "avg_r": -0.0606,
+    "avg_r_ci95": [
+     -0.1765,
+     0.06
+    ],
+    "mean_prob": 0.3824,
+    "calib_gap": 0.0077
+   },
+   "high_beats_baseline": true,
+   "high_beats_candidates": true,
+   "verdict": "HIGH clearly beat baseline",
+   "n_signals": 4828
+  },
+  {
+   "name": "worst10_market_days",
+   "kind": "data",
+   "start": "2015-08-24",
+   "end": "2024-06-04",
+   "description": "10 largest one-day drops of the equal-weight market (2020-03-23 -13.8%, 2024-06-04 -10.2%, 2020-03-12 -10.0%, 2015-08-24 -9.9%, 2020-03-16 -6.9%, 2021-04-12 -5.9%, 2024-03-13 -5.6%, 2020-05-04 -5.4%, 2020-03-18 -5.3%, 2020-12-21 -5.0%)",
+   "in_data": true,
+   "days": 10,
+   "stock_days": 999,
+   "baseline_all": {
+    "n": 999,
+    "hit_rate": 0.3804,
+    "avg_r": 0.1199
+   },
+   "baseline_candidates": {
+    "n": 150,
+    "hit_rate": 0.4067,
+    "avg_r": 0.1159
+   },
+   "HIGH": {
+    "n": 14,
+    "hit_rate": 0.5714,
+    "hit_ci95": [
+     0.3259,
+     0.7862
+    ],
+    "avg_r": 0.5684,
+    "avg_r_ci95": [
+     -0.4077,
+     0.9588
+    ],
+    "mean_prob": 0.3954,
+    "calib_gap": -0.176
+   },
+   "LOW": {
+    "n": 0,
+    "hit_rate": null,
+    "hit_ci95": [
+     null,
+     null
+    ],
+    "avg_r": null,
+    "avg_r_ci95": [
+     null,
+     null
+    ],
+    "mean_prob": null,
+    "calib_gap": null
+   },
+   "verdict": "too few to judge",
+   "high_beats_baseline": null,
+   "n_signals": 14
+  }
+ ]
+}

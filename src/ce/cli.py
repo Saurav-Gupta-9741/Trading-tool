@@ -50,6 +50,9 @@ def main(argv=None):
     f.add_argument("--source", default="real")
     f.add_argument("--i-understand-this-uses-the-holdout", dest="confirm", action="store_true")
     sub.add_parser("app", help="open the Streamlit dashboard")
+    st = sub.add_parser("stress", help="score out-of-sample predictions in known hard market periods")
+    st.add_argument("--oos", required=True, help="out-of-sample predictions parquet (e.g. data/v6_oos.parquet)")
+    st.add_argument("--out", required=True, help="where to write the JSON report")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     s = SETTINGS
@@ -142,6 +145,15 @@ def main(argv=None):
         print(json.dumps({"levels": rep["levels"], "gate": rep["gate"]}, indent=1, default=str))
     elif a.cmd == "app":
         subprocess.run([sys.executable, "-m", "streamlit", "run", str(Path(__file__).parent / "app" / "streamlit_app.py")])
+    elif a.cmd == "stress":
+        import pandas as pd
+
+        from ce.backtest.stress import stress_report, stress_table_text
+
+        rep = stress_report(pd.read_parquet(a.oos))
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(rep, indent=1, default=str))
+        print(stress_table_text(rep))
 
 
 if __name__ == "__main__":

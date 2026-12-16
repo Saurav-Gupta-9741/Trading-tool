@@ -6,7 +6,9 @@ Rules for daily bars (conservative):
   * gap through a barrier at a later open exits at that open;
   * if a day's range touches both barriers, the stop is assumed hit first.
 label = 1 if the upper barrier is hit first, else 0. Net return subtracts the round-trip cost.
-Rows whose full horizon is not yet in the data get NaN (unresolved), never a guess.
+Rows whose full horizon is not yet in the data get NaN (unresolved), never a guess. The exception is a stock that has
+stopped trading (delisted, merged, renamed) while the market went on: its open trades are closed at the last price we
+have, so trades into a collapse such as a delisting still count (no survivorship bias).
 """
 from __future__ import annotations
 
@@ -14,16 +16,17 @@ import numpy as np
 import pandas as pd
 
 
-def _one(o, h, l, c, a, horizon, up_k, dn_k, cost):
+def _one(o, h, l, c, a, horizon, up_k, dn_k, cost, ended=False):
     n = len(c)
     out = np.full((n, 6), np.nan)  # label, exit_idx_offset, entry, exit, ret_net, r_mult
-    for t in range(n - horizon):
+    for t in range((n - 1) if ended else (n - horizon)):
         if not np.isfinite(a[t]) or a[t] <= 0:
             continue
+        hz = min(horizon, n - 1 - t)
         entry = o[t + 1]
         up, dn = entry + up_k * a[t], entry - dn_k * a[t]
-        lab, ex, k_hit = 0.0, np.nan, horizon
-        for k in range(1, horizon + 1):
+        lab, ex, k_hit = 0.0, np.nan, hz
+        for k in range(1, hz + 1):
             j = t + k
             if k > 1 and o[j] <= dn:
                 ex, k_hit = o[j], k
@@ -38,7 +41,7 @@ def _one(o, h, l, c, a, horizon, up_k, dn_k, cost):
                 lab, ex, k_hit = 1.0, up, k
                 break
         if np.isnan(ex):
-            ex = c[t + horizon]
+            ex = c[t + hz]
             lab = 0.0
         ret = ex / entry - 1 - cost
         r_mult = (ex - entry - cost * entry) / (dn_k * a[t])
@@ -47,10 +50,11 @@ def _one(o, h, l, c, a, horizon, up_k, dn_k, cost):
 
 
 def triple_barrier(prices: pd.DataFrame, atr_series: pd.Series, horizon: int = 20, target_atr: float = 2.0,
-                   stop_atr: float = 1.0, cost: float = 0.004) -> pd.DataFrame:
-    """prices: one symbol, sorted by date. atr_series aligned to prices. Returns frame aligned to prices."""
+                   stop_atr: float = 1.0, cost: float = 0.004, ended: bool = False) -> pd.DataFrame:
+    """prices: one symbol, sorted by date. atr_series aligned to prices. Returns frame aligned to prices.
+    ended=True: the stock stopped trading while the market went on; open trades close at its last price."""
     o, h, l, c = (prices[k].to_numpy(float) for k in ("open", "high", "low", "close"))
-    res = _one(o, h, l, c, atr_series.to_numpy(float), horizon, target_atr, stop_atr, cost)
+    res = _one(o, h, l, c, atr_series.to_numpy(float), horizon, target_atr, stop_atr, cost, ended)
     dates = prices["date"].to_numpy()
     df = pd.DataFrame(res, columns=["label", "hold_days", "entry", "exit", "ret_net", "r_mult"], index=prices.index)
     idx = np.arange(len(prices))
@@ -65,6 +69,9 @@ def triple_barrier(prices: pd.DataFrame, atr_series: pd.Series, horizon: int = 2
     fwd = np.full(len(prices), np.nan)
     if len(prices) > horizon:
         fwd[: len(prices) - horizon] = np.log(c[horizon:] / o[1: len(prices) - horizon + 1])
+    if ended and len(prices) > 1:
+        tail = np.arange(max(len(prices) - horizon, 0), len(prices) - 1)
+        fwd[tail] = np.log(c[-1] / o[tail + 1])
     df["fwd_ret"] = np.where(ok, fwd, np.nan)
     df["entry_date"] = pd.NaT
     df.loc[ok, "entry_date"] = dates[np.minimum(idx[ok] + 1, len(prices) - 1)]
@@ -75,10 +82,14 @@ def label_panel(prices: pd.DataFrame, feats: pd.DataFrame, horizon: int, target_
                 cost: float) -> pd.DataFrame:
     out = []
     fa = feats.set_index(["symbol", "date"])["atr"]
+    tdays = pd.DatetimeIndex(sorted(prices["date"].unique()))
+    # a stock counts as ended once the market has traded a full horizon past its last day
+    gone_before = tdays[-horizon - 1] if len(tdays) > horizon else tdays[0]
     for sym, g in prices.sort_values("date").groupby("symbol", sort=False):
         g = g.reset_index(drop=True)
         a = fa.reindex(pd.MultiIndex.from_arrays([g["symbol"], g["date"]])).to_numpy()
-        lab = triple_barrier(g, pd.Series(a), horizon, target_atr, stop_atr, cost)
+        ended = bool(len(g)) and g["date"].iloc[-1] < gone_before
+        lab = triple_barrier(g, pd.Series(a), horizon, target_atr, stop_atr, cost, ended)
         lab["symbol"], lab["date"] = sym, g["date"].values
         out.append(lab)
     return pd.concat(out, ignore_index=True)
