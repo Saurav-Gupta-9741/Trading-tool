@@ -13,17 +13,25 @@ COMMON_RATIOS = np.array([1.5, 2.0, 3.0, 4.0, 5.0, 10.0])  # splits and bonuses 
 def detect_corporate_actions(prices: pd.DataFrame, tol: float = 0.04) -> pd.DataFrame:
     """Find overnight drops whose size matches a common split/bonus ratio AND whose volume jumps the same way.
 
-    Used when no official corporate-action file is available. A match needs both price and volume evidence so a real
-    crash is not mistaken for a split.
+    Used when no official corporate-action file is available. A match needs both price and lasting volume evidence
+    so a real crash is not mistaken for a split. A fall of about one third with volume that stays about 1.5x higher
+    for two weeks still looks exactly like a 2:3 bonus; only an official record (or NSE's PREV_CLOSE, see
+    bhav_mirror) can tell those apart.
     """
     out = []
     for sym, g in prices.sort_values("date").groupby("symbol", sort=False):
         pc = g["close"].shift(1)
         ratio = (pc / g["open"]).to_numpy()
-        vratio = (g["volume"] / g["volume"].rolling(20, min_periods=5).median().shift(1)).to_numpy()
+        vol = g["volume"]
+        before = vol.rolling(20, min_periods=5).median().shift(1)
+        # After a real split the share count, and so the daily volume, stays higher by the ratio for good. A crash
+        # brings a volume spike that fades. So compare the median volume of the ex-date and the 9 days after it
+        # (a split is public on its ex-date, so this is cleaning, not look-ahead) with the 20 days before.
+        after = vol[::-1].rolling(10, min_periods=3).median()[::-1]
+        vratio = (after / before).to_numpy()
         for j in np.where(ratio > 1.4)[0]:
             near = COMMON_RATIOS[np.argmin(np.abs(COMMON_RATIOS - ratio[j]))]
-            if abs(ratio[j] / near - 1) < tol and vratio[j] > near * 0.6:
+            if abs(ratio[j] / near - 1) < tol and near * 0.7 < vratio[j] < near * 1.7:
                 out.append({"symbol": sym, "ex_date": g["date"].iloc[j], "ratio": float(near), "kind": "detected"})
     return pd.DataFrame(out, columns=["symbol", "ex_date", "ratio", "kind"])
 

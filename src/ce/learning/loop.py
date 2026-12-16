@@ -24,7 +24,7 @@ from ce.confidence import checks as ck
 from ce.confidence.conformal import PriceRange, reliability
 from ce.confidence.lookalike import LookalikeIndex
 from ce.confidence.scoring import Stacker, thresholds
-from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, tune
+from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, ranking_skill, tune
 from ce.features.technical import FEATURES
 from ce.labels.triple_barrier import triple_barrier
 from ce.learning.decay import DecayState
@@ -57,6 +57,7 @@ class LiveModel:
     regime: str = "any"
     specialists: dict | None = None  # learned smart-money / cross-market checks (None = old hand rules)
     vote_margins: dict | None = None  # learned vote margins per check (None = fixed 0.03)
+    skill: dict | None = None        # ranking-skill check; skill["ok"] False -> HIGH/LOW become NO TRADE
 
 
 def _model_dir(s: Settings) -> Path:
@@ -99,6 +100,7 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     pool = cal.assign(prob_raw=cal_prob, n_active=n_act,
                       agree=sum((cal[f"v_{c}"] == 1).astype(int) * (st.active.get(c, 0) > 0) for c in VOTING))
     pool = pool[pool["candidate"].astype(bool)]
+    cal_pool = pool
     live = outcomes_frame(ledger)
     if not live.empty and {"odds_raw", "r_mult", "checks_agree", "checks_active"} <= set(live.columns):
         live = live[pd.to_datetime(live["exit_date"]) < as_of]
@@ -106,6 +108,14 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
             "date": pd.to_datetime(live["decision_date"]), "prob_raw": live["odds_raw"], "agree": live["checks_agree"],
             "n_active": live["checks_active"], "candidate": True, "r_mult": live["r_mult"], "label": live["label"],
             "vix_pct": live.get("vix_pct"), "idx_above_ma200": live.get("idx_above_ma200")})], ignore_index=True)
+    skill = None
+    if s.skill_gate:
+        live_pool = pool.iloc[len(cal_pool):]
+        sk = (ranking_skill(live_pool["prob_raw"].to_numpy(float), live_pool["label"].to_numpy(float), "live_ledger",
+                            s.skill_min_n, s.skill_z) if len(live_pool) >= s.skill_min_n else
+              ranking_skill(cal_pool["prob_raw"].to_numpy(float), cal_pool["label"].to_numpy(float), "calibration",
+                            s.skill_min_n, s.skill_z))
+        skill = sk.as_dict()
     recal = Recalibrator(s.recalibrate_min_n).fit(pool["prob_raw"].to_numpy(float), pool["label"].to_numpy(float))
     pool = pool.assign(prob=recal.transform(pool["prob_raw"].to_numpy(float)))
     for c in POOL_COLS:
@@ -119,7 +129,7 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed)
     lm = LiveModel(str(df["date"].max().date()), primary, st, pr, thr_low, thr_high, base, rates, cols,
                    float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout,
-                   rules.high_frac, rules.low_frac, rules.as_dict(), recal, rules.regime, sp_live, margins)
+                   rules.high_frac, rules.low_frac, rules.as_dict(), recal, rules.regime, sp_live, margins, skill)
     blob = pickle.dumps(lm)
     h = hashlib.sha256(blob).hexdigest()
     path = _model_dir(s) / f"model_{h[:12]}.pkl"
@@ -128,6 +138,7 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     ledger.append("model_change", {"event": "retrain", "reason": reason, "as_of": str(as_of.date()), "model_file": path.name, "sha256": h,
                                    "trained_on_until": lm.trained_on_until, "uses_holdout": use_holdout,
                                    "thr_low": thr_low, "thr_high": thr_high, "check_backtest_rates": rates, "rules": rules.as_dict(),
+                                   "skill": skill,
                                    "stacker_weights": st.weights(),
                                    "vote_margins": None if margins is None else {k: (None if not np.isfinite(v) else v)
                                                                                  for k, v in margins.items()},
@@ -239,9 +250,13 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
                                       lm.thr_low, lm.high_frac or s.high_frac, lm.low_frac or s.low_frac,
                                       today["candidate"].to_numpy(bool))
     today.loc[~in_regime(today, getattr(lm, "regime", "any")) & today["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
+    sk = getattr(lm, "skill", None)
+    if sk is not None and not sk.get("ok", True):
+        today.loc[today["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
     # results blackout: a HIGH or LOW signal becomes NO TRADE when results are due within N trading days
     today["level_model"] = today["level"]
-    today["results_due_soon"] = results_blackout(today, results_calendar, s.results_blackout_days)
+    today["results_due_soon"] = results_blackout(today, results_calendar, s.results_blackout_days,
+                                                 panel.loc[panel["date"] <= as_of, "date"].unique())
     today.loc[today["results_due_soon"] & today["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
     vix = today["vix_pct"] if "vix_pct" in today else pd.Series(np.nan, index=today.index)
     mid, lo, hi = lm.price_range.interval(today[lm.cols])

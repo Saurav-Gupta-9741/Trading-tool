@@ -136,3 +136,40 @@ def tune(pool: pd.DataFrame, be: float, s) -> Rules:
     m, hf, g = best_hi[1] if best_hi[1] is not None else (0.10, s.high_frac, "any")
     lf = best_lo[1] if best_lo[1] is not None else s.low_frac
     return Rules(m, hf, lf, "learned", len(pool), g, best_hi[2], best_hi[0], best_lo[2], best_lo[0])
+
+
+@dataclass
+class Skill:
+    """Does the ranking still work? Measured on past signals whose outcomes were known before the decision."""
+    auc: float | None
+    lcb: float | None
+    n: int
+    source: str
+    ok: bool
+
+    def as_dict(self) -> dict:
+        return {"auc": self.auc, "lcb": self.lcb, "n": self.n, "source": self.source, "ok": self.ok}
+
+
+def ranking_skill(score: np.ndarray, label: np.ndarray, source: str, min_n: int, z: float = 1.645) -> Skill:
+    """AUC of the odds against what happened, with a one-sided lower bound (Hanley-McNeil standard error).
+
+    The gate opens only when the lower bound is above 0.5, i.e. when past out-of-sample signals show, with about 95%
+    confidence, that higher odds really did hit more often. 0.5 is not a tuned number: it is what a coin flip scores.
+    With fewer than ``min_n`` resolved rows there is no evidence either way and the gate stays shut.
+    """
+    from sklearn.metrics import roc_auc_score
+
+    score, label = np.asarray(score, float), np.asarray(label, float)
+    m = np.isfinite(score) & np.isfinite(label)
+    score, label = score[m], label[m]
+    n = int(len(label))
+    n1 = int(label.sum())
+    n0 = n - n1
+    if n < min_n or n1 < 10 or n0 < 10:
+        return Skill(None, None, n, source, False)
+    a = float(roc_auc_score(label, score))
+    q1, q2 = a / (2 - a), 2 * a * a / (1 + a)
+    se = float(np.sqrt((a * (1 - a) + (n1 - 1) * (q1 - a * a) + (n0 - 1) * (q2 - a * a)) / (n1 * n0)))
+    lcb = a - z * se
+    return Skill(a, lcb, n, source, bool(lcb > 0.5))

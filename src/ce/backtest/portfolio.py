@@ -4,6 +4,12 @@ Enter at the open of the day after the signal; size so the stop risks `risk_per_
 20% of equity and by cash); max 8 open positions, max 2 per sector; no new entries when India VIX is above its own
 expanding 90th percentile; optional skip of signals within 2 days before results. Costs: half the round trip on entry,
 half on exit. Marked to market at each close.
+
+Circuit locks (when daily OHLC bars are passed as ``prices``): a day is "locked" for a stock when its range is nil
+(high - low <= lock_range_frac x close), i.e. it sat at a circuit limit and nobody could trade. No circuit percentages
+are assumed; locks are read from the prices. An entry whose entry day is locked is skipped (no buying a limit-up
+stock); an exit (stop, target or time) whose exit day is locked is delayed to the next day the stock is not locked and
+filled at that day's open. If the lock outlasts the data, the position is closed at the last close on record.
 """
 from __future__ import annotations
 
@@ -12,18 +18,74 @@ import pandas as pd
 
 from ce.risk.filters import results_blackout
 
+# Default tolerance for a circuit-locked day: high - low at most this fraction of the close (1 bp). Settings may
+# override it with a `lock_range_frac` attribute.
+LOCK_RANGE_FRAC = 1e-4
+
+
+def locked_days(prices: pd.DataFrame, frac: float = LOCK_RANGE_FRAC) -> pd.DataFrame:
+    """Wide date x symbol frame: True where the stock traded but was locked (range <= frac x close). Days with no
+    bar (halts, missing data) are False."""
+    p = prices[["date", "symbol", "high", "low", "close"]]
+    lk = ((p["high"] - p["low"]) <= frac * p["close"].abs()) & p[["high", "low", "close"]].notna().all(axis=1)
+    return p.assign(locked=lk).pivot_table(index="date", columns="symbol", values="locked", aggfunc="max").fillna(False).astype(bool)
+
+
+def apply_circuit_locks(sig: pd.DataFrame, prices: pd.DataFrame, frac: float = LOCK_RANGE_FRAC) -> pd.DataFrame:
+    """Drop signals whose entry day is locked; move exits that fall on a locked day to the open of the next unlocked
+    day. Adds ``exit_delay_days`` (trading days the exit was pushed back) and ``exit_unfilled`` (lock never lifted
+    in the data; exit at the last close)."""
+    sig = sig.reset_index(drop=True)
+    sig["exit_delay_days"] = 0
+    sig["exit_unfilled"] = False
+    if sig.empty:
+        return sig
+    lk = locked_days(prices, frac)
+    opens = prices.pivot_table(index="date", columns="symbol", values="open", aggfunc="last")
+    cls = prices.pivot_table(index="date", columns="symbol", values="close", aggfunc="last")
+    keep = np.ones(len(sig), bool)
+    for i, (sym, ed, xd) in enumerate(zip(sig["symbol"], sig["entry_date"], sig["exit_date"])):
+        if sym not in lk.columns:
+            continue
+        col = lk[sym]
+        if ed in col.index and col.at[ed]:
+            keep[i] = False
+            continue
+        if pd.isna(xd) or xd not in col.index or not col.at[xd]:
+            continue
+        o = opens[sym]
+        tradable = o.notna() & ~col
+        later = tradable.index[(tradable.index > xd) & tradable.to_numpy()]
+        j = sig.index[i]
+        if len(later):
+            nd = later[0]
+            sig.at[j, "exit"] = float(o.at[nd])
+        else:
+            c = cls[sym].dropna()
+            nd = c.index[-1]
+            sig.at[j, "exit"] = float(c.iloc[-1])
+            sig.at[j, "exit_unfilled"] = True
+        traded = o.index[o.notna().to_numpy()]
+        sig.at[j, "exit_delay_days"] = int(((traded > xd) & (traded <= nd)).sum())
+        sig.at[j, "exit_date"] = nd
+    return sig[keep]
+
 
 def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), results_calendar: pd.DataFrame | None = None,
-             cost: float | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+             cost: float | None = None, prices: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
     """signals: OOS rows (symbol, date, level, prob, entry_date, exit_date, entry, exit, atr, sector, vix_pct).
-    closes: wide frame date x symbol of closes for marking to market. Returns (equity curve, trades)."""
+    closes: wide frame date x symbol of closes for marking to market. prices: optional long daily bars (date, symbol,
+    open, high, low, close); when given, circuit-locked entry/exit days are handled (see module doc).
+    Returns (equity curve, trades)."""
     cost = s.cost_round_trip if cost is None else cost
     sig = signals[signals["level"].isin(levels)].copy()
     if results_calendar is not None and len(results_calendar):
-        sig = sig[~results_blackout(sig, results_calendar, getattr(s, "results_blackout_days", 2))]
+        sig = sig[~results_blackout(sig, results_calendar, getattr(s, "results_blackout_days", 2), closes.index)]
+    if prices is not None:
+        sig = apply_circuit_locks(sig, prices, getattr(s, "lock_range_frac", LOCK_RANGE_FRAC))
     sig = sig.sort_values(["entry_date", "prob"], ascending=[True, False])
     by_day = {d: g for d, g in sig.groupby("entry_date")}
-    dates = closes.index[(closes.index >= signals["date"].min()) & (closes.index <= signals["exit_date"].max())]
+    dates = closes.index[(closes.index >= signals["date"].min()) & (closes.index <= max(signals["exit_date"].max(), sig["exit_date"].max() if len(sig) else signals["exit_date"].max()))]
     cash, pos, trades, curve = s.capital, {}, [], []
     for d in dates:
         # exits first (at the recorded exit price on the exit date)
@@ -54,7 +116,9 @@ def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), r
                 pos[r.symbol] = {"shares": shares, "exit": r.exit, "exit_date": r.exit_date, "sector": r.sector,
                                  "cost_basis": basis, "row": {"symbol": r.symbol, "date": r.date, "entry_date": r.entry_date,
                                                               "exit_date": r.exit_date, "entry": r.entry, "exit": r.exit,
-                                                              "label": r.label, "prob": r.prob, "level": r.level}}
+                                                              "label": r.label, "prob": r.prob, "level": r.level,
+                                                              "exit_delay_days": getattr(r, "exit_delay_days", 0),
+                                                              "exit_unfilled": getattr(r, "exit_unfilled", False)}}
         mtm = cash + sum(p["shares"] * closes.at[d, k] for k, p in pos.items() if np.isfinite(closes.at[d, k]))
         curve.append({"date": d, "equity": mtm, "open_positions": len(pos)})
     eq = pd.DataFrame(curve).set_index("date")

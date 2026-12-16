@@ -77,7 +77,8 @@ def build_report(res, data: dict, s, title: str, source_note: str) -> dict:
     # paper portfolio
     port = {}
     for name, lv in (("HIGH", ("HIGH",)), ("HIGH+LOW", ("HIGH", "LOW"))):
-        eq, trades = simulate(o, closes, s, levels=lv, results_calendar=data.get("results_calendar"))
+        eq, trades = simulate(o, closes, s, levels=lv, results_calendar=data.get("results_calendar"),
+                              prices=data.get("prices"))
         if eq.empty:
             port[name] = None
             continue

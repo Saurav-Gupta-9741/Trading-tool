@@ -18,7 +18,8 @@ The original build plan was reviewed first; the changes and the reasons are in [
    results below, because the test machine could not reach NSE). With the mirror, splits and bonuses are found from
    NSE's own previous-close column, funds and ETFs are kept out of the universe, NIFTYBEES stands in for the Nifty 50,
    and its 20-day realised volatility stands in for India VIX. Trades whose 20-day window crosses an unexplained
-   overnight jump of more than 35% are left out of training and scoring rather than trusted.
+   overnight jump of more than 35% that looks like a bad print (it reverts, or volume does not react) are left out of
+   training and scoring rather than trusted. Real crashes are kept (see "Data-cleaning fixes" below).
 2. **Primary model**: LightGBM on ~23 technical, relative-strength and market features, trained walk-forward.
 3. **Cascade**: only the top 15 stocks a day by the primary model go through the expensive checks:
    - *paths*: 200-1000 simulated 20-day paths (adaptive), share that hit target before stop (Kronos optional)
@@ -67,6 +68,72 @@ were chosen after looking at 2015-2025, so even the small improvement is not pro
 
 Full reports: `reports/compare/*.json`.
 
+### Stress kit: how the model does in real past crises
+
+`ce stress --oos PATH --out PATH.json` takes a backtest's out-of-sample rows (for example `data/v6_oos.parquet`) and
+scores them separately in known hard periods: the 2015-16 slide, IL&FS 2018, the COVID crash of 2020, 2022, Adani
+2023, the 2024 election and the 2024-25 correction.
+
+What it found on the current model:
+
+- In most crises the model gave **no HIGH signals** at all.
+- **Adani 2023 was the worst window**: 11 HIGH signals, only 18% hit, and the odds were about 19 points too high.
+- **LOW signals lose money in downtrends.** Do not read a LOW card as "safe to sell short" in a falling market.
+
+### Learned specialist checks (tried, off by default)
+
+Setting `learned_checks` in `config.py`. Instead of hand-set rules, the smart-money and cross-market checks and every
+check's vote margin were learned from past data. Out of sample it did **worse**: the average HIGH signal fell from
++0.04R to -0.19R. So it stays off.
+
+### Skill gate (off by default for now)
+
+Setting `skill_gate` in `config.py`. Before each test block it asks one question, using only past out-of-sample signals
+whose outcomes were already known: do higher odds really hit more often? It measures this with AUC (0.5 means a coin
+flip) and takes the cautious lower bound. If that lower bound is not above 0.5, the model has not shown skill, and every
+HIGH and LOW in that block becomes NO TRADE.
+
+Results: see the table below (being updated).
+
+### World hard test: 500 US stocks
+
+To check the method outside India, it was run on 500 US stocks from a public GitHub dataset
+(github.com/eshaanmattoo/us_stocks). Prices there are adjusted by yfinance. The dataset states no licence, so it is for
+personal research only. It holds only stocks that survived to today, which makes results look better than they
+really were.
+
+Build the panel with `python -I -m ce.data.world FOLDER --source world_us --top 500`.
+
+First result, 2015 to 2025, **before** this round's fixes:
+
+- HIGH signals hit 37.5%, about break-even (-0.01R).
+- Paper portfolio **-8.3% a year**, against **+11.6% a year** for simply holding an equal-weight basket of the same
+  stocks.
+- The odds ranked **backwards** in the US: the group with the highest odds hit least often.
+
+In plain words: what little the model learned in India did not carry over to the US.
+
+### Data-cleaning fixes this round
+
+- **Delisted or renamed stocks** now get a closed-out result instead of being dropped (dropping them hid losses).
+- **Splits on quiet days** (little volume) are now detected and adjusted.
+- **One bad price** no longer distorts the volatility reading for the next few weeks.
+- **Real crashes are kept.** A big jump counts as a bad print only if it reverts or volume does not react; otherwise it
+  is treated as a real move, not thrown out.
+- **Circuit-locked days** (no trading possible at the limit price) now delay exits in the paper portfolio, as they
+  would in real life.
+- **The results-date blackout** now counts real trading days, so holidays no longer shorten it.
+
+### Test kits for tricky cases
+
+`tests/kits/` holds 58 small tests on made-up price data, each built around one tricky case: price gaps, delistings,
+crashes, low liquidity, splits and bonuses, trading halts and flat days, bad price ticks, look-ahead checks,
+circuit-locked days, the results-date blackout over holidays, and telling a real crash from a bad print. Run them with:
+
+```bash
+python -m pytest tests/kits
+```
+
 ## Compared with Indian screener and signal tools
 
 Chartink, StockEdge, Trendlyne, Tickertape, Screener.in, Sharpely and Tapetide (and the AI assistants inside broker
@@ -109,6 +176,8 @@ ce backtest --source real      # walk-forward backtest, holdout locked
 ce nightly --source real --download   # tonight's cards in reports/cards/, logged to the ledger
 ce app                         # dashboard in your browser
 ce verify-ledger
+python -m pytest tests/kits    # tricky-case test kits only
+ce stress --oos data/v6_oos.parquet --out reports/stress.json   # results in past crises
 ```
 
 **Daily run with the mirror**: clone the bhavcopy mirror once, set `CE_MIRROR` to that folder, and run
@@ -133,7 +202,7 @@ src/ce/features    technical, relative-strength and market features
 src/ce/labels      triple-barrier labels
 src/ce/models      LightGBM, path sampler, Kronos and Chronos-2 adapters
 src/ce/confidence  checks, look-alikes, stacker, calibration, conformal ranges
-src/ce/llm         Claude API client, news score, debate, self-consistency, explanations
+src/ce/llm         AI API client, news score, debate, self-consistency, explanations
 src/ce/risk        position sizing and filters
 src/ce/backtest    walk-forward engine, portfolio simulation, costs, reports
 src/ce/ledger      hash-chained prediction ledger
@@ -143,6 +212,7 @@ src/ce/app         Streamlit dashboard
 config/            Nifty 100 sector map (verify against NSE's list; see config/README.md)
 tests/             leakage canary, look-ahead, labels, walk-forward, costs, ledger, risk limits, nightly loop,
                    AI layer with a stand-in client, dashboard, holdout guard
+tests/kits/        tricky-case test kits on synthetic data (gaps, delistings, splits, halts, bad ticks, crashes)
 ```
 
 ## Licences of what it uses

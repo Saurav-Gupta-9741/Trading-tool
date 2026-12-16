@@ -41,8 +41,13 @@ class Settings:
     horizon: int = 20                   # trading days
     target_atr: float = 2.0             # +2 x ATR
     stop_atr: float = 1.0               # -1 x ATR
+    label_lock_aware: bool = False      # circuit-locked days: no label if entry day locked, exits wait for next unlocked open
     atr_window: int = 14
     max_overnight_gap: float = 0.35     # log jump with no corporate action = bad data: trades across it are not scored
+    gap_revert_days: int = 5            # an unexplained jump is a bad print if within this many closes (gap day incl.)
+    gap_revert_share: float = 0.7       # ... price comes back at least this share of the way to the pre-gap close
+    gap_min_volume_mult: float = 1.5    # ... or volume AND traded value on the gap day/next day stay below this x their
+                                        # prior 20-day median. A jump that holds on heavy volume is a real move: kept
 
     # --- costs (round trip, fraction). 0.3% is the plan's floor; 0.4% is the v1.1 base case.
     cost_round_trip: float = 0.004
@@ -80,6 +85,12 @@ class Settings:
     # hand-set rules and fixed 0.03 margin. Tested on real NSE data 2015-2025 (v7 vs v6): learned checks were WORSE
     # (HIGH avg R -0.19 vs +0.04, ECE 3.8 vs 3.4 pp; labels also changed slightly between the runs), so off by default.
     learned_checks: bool = False
+    # Skill gate: before each test block, measure on past out-of-sample signals whose outcomes were already known
+    # whether higher odds really hit more often (AUC lower bound above a coin flip's 0.5). If not, HIGH/LOW become
+    # NO TRADE for that block. Too little resolved history -> the fold's own calibration block is used instead.
+    skill_gate: bool = False
+    skill_min_n: int = 300              # fewest resolved rows before the measurement counts at all
+    skill_z: float = 1.645              # one-sided 95% lower bound
     vote_margin_sd: float = 0.5         # a check votes when its score is >= half its own spread away from base
     specialist_Cs: tuple = (0.001, 0.01, 0.1, 1.0)  # L2 strengths; picked on a time-ordered, embargoed split
     specialist_winsor_q: float = 0.01   # features clipped at the training rows' 1st / 99th percentiles

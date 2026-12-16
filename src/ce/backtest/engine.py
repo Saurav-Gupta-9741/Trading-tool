@@ -18,7 +18,7 @@ from ce.config import Settings
 from ce.confidence import checks as ck
 from ce.confidence.conformal import PriceRange
 from ce.confidence.lookalike import LookalikeIndex, add_shape, emb_cols
-from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, resolved_before, tune
+from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, ranking_skill, resolved_before, tune
 from ce.confidence.scoring import STACK_COLS, Stacker, logit, thresholds
 from ce.data.clean import point_in_time_universe
 from ce.features.technical import FEATURES, build_features
@@ -31,16 +31,58 @@ log = logging.getLogger(__name__)
 VOTING = ["paths", "lookalike", "llm_judge", "smart_money", "cross_market"]
 
 
-def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max_gap: float) -> pd.DataFrame:
-    """Blank the outcome of any trade whose 20-day window crosses an overnight jump larger than ``max_gap`` (log)
-    that no corporate action explains. In large stocks such a jump is almost always a missed split or bonus or a
-    bad print, and scoring a trade across it would invent a huge win or loss."""
-    p = prices[["symbol", "date", "open", "close"]].sort_values(["symbol", "date"]).reset_index(drop=True)
-    gap = np.log(p["open"] / p.groupby("symbol")["close"].shift(1)).abs() > max_gap
+def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max_gap: float,
+                     atr_window: int = 0, revert_days: int | None = None, revert_share: float | None = None,
+                     min_volume_mult: float | None = None) -> pd.DataFrame:
+    """Blank the outcome of any trade whose 20-day window crosses a bad print: an overnight jump larger than
+    ``max_gap`` (log) that no corporate action explains (prices arrive already adjusted for known splits/bonuses, so
+    those jumps are gone) AND that looks like bad data rather than a real move.
+
+    A jump is a bad print if, within ``revert_days`` closes (gap day included), the price comes back at least
+    ``revert_share`` of the way to the pre-gap close, or if neither the volume nor the traded value on the gap day or
+    the day after reaches ``min_volume_mult`` x its 20-day median before the gap (no reaction; a missed split moves
+    volume but not traded value, so both must rise). A jump that holds on heavy trading, e.g. a stock falling 40% on
+    fraud news and staying down, is a real move and its trades are scored. Looking a few days past the jump is fine
+    here because this only cleans historical prints: it removes outcomes, it adds no feature to any decision row.
+    """
+    revert_days = Settings.gap_revert_days if revert_days is None else revert_days
+    revert_share = Settings.gap_revert_share if revert_share is None else revert_share
+    min_volume_mult = Settings.gap_min_volume_mult if min_volume_mult is None else min_volume_mult
+    has_vol = "volume" in prices
+    cols = ["symbol", "date", "open", "close"] + (["volume"] if has_vol else [])
+    p = prices[cols].sort_values(["symbol", "date"]).reset_index(drop=True)
+    by = p.groupby("symbol")
+    pc = by["close"].shift(1)
+    jump = np.log(p["open"] / pc)
+    big = (jump.abs() > max_gap).to_numpy()
+    if has_vol:
+        tv = p["close"] * p["volume"]
+        base_v = by["volume"].transform(lambda v: v.rolling(20, min_periods=5).median().shift(1))
+        base_tv = tv.groupby(p["symbol"]).transform(lambda v: v.rolling(20, min_periods=5).median().shift(1))
+        # share-count-neutral reaction: the smaller of the volume and traded-value multiples on that day
+        react = np.minimum(p["volume"] / base_v, tv / base_tv)
+        react = np.fmax(react.to_numpy(), react.groupby(p["symbol"]).shift(-1).to_numpy())   # gap day or next
+    sym = p["symbol"].to_numpy()
+    close = p["close"].to_numpy(float)
+    gap = np.zeros(len(p), bool)
+    for j in np.flatnonzero(big):
+        g, prev = jump.iat[j], pc.iat[j]
+        k = j
+        while k + 1 < len(p) and k + 1 < j + revert_days and sym[k + 1] == sym[j]:
+            k += 1
+        kept = np.log(close[j:k + 1] / prev) / g           # share of the jump still in the price, day by day
+        reverted = bool((kept <= 1 - revert_share).any())
+        quiet = not has_vol or not (react[j] >= min_volume_mult)     # no volume data / NaN baseline: unconfirmed
+        gap[j] = reverted or quiet
+    gap = pd.Series(gap, dtype=float)
     # a row's trade spans days t+1..t+horizon: look forward over that window
     fwd = (gap[::-1].groupby(p["symbol"][::-1]).rolling(horizon, min_periods=1).max()
            .reset_index(level=0, drop=True).sort_index())
     bad = fwd.groupby(p["symbol"]).shift(-1).fillna(0).astype(bool)
+    if atr_window:
+        # a jump inside the ATR window behind a decision makes its stop and target the wrong size: skip those too
+        back = gap.groupby(p["symbol"]).rolling(atr_window, min_periods=1).max().reset_index(level=0, drop=True)
+        bad = bad | back.sort_index().astype(bool)
     keyed = pd.Series(bad.to_numpy(), index=pd.MultiIndex.from_frame(p[["symbol", "date"]]))
     m = keyed.reindex(pd.MultiIndex.from_frame(labs[["symbol", "date"]])).fillna(False).to_numpy(bool)
     out = labs.copy()
@@ -55,8 +97,10 @@ def build_panel(data: dict, s: Settings) -> pd.DataFrame:
     feats = build_features(prices, data["index"], data.get("macro"), data.get("sectors"), data.get("meta"),
                            s.atr_window)
     feats = add_shape(feats)
-    labs = label_panel(prices, feats, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip)
-    labs = drop_bad_windows(prices, labs, s.horizon, s.max_overnight_gap)
+    labs = label_panel(prices, feats, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip,
+                       lock_aware=s.label_lock_aware, lock_frac=getattr(s, "lock_range_frac", None))
+    labs = drop_bad_windows(prices, labs, s.horizon, s.max_overnight_gap, s.atr_window, s.gap_revert_days,
+                            s.gap_revert_share, s.gap_min_volume_mult)
     uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history)
     df = feats.merge(labs, on=["symbol", "date"], how="left").merge(uni, on=["symbol", "date"], how="left")
     df["in_universe"] = df["in_universe"].fillna(False).astype(bool)
@@ -122,6 +166,18 @@ def _score_checks(part: pd.DataFrame, base: float, la: LookalikeIndex, pc: PathC
         part.loc[sub.index, "la_win"] = q["la_win"]
         part.loc[sub.index, "s_lookalike"] = np.nan_to_num(q["la_win"].to_numpy() - la.base)
     return ck.apply_votes(part, {"paths": base, "lookalike": la.base}, s, specialists, margins)
+
+
+def measure_skill(past_all, cal, cal_prob, test_start, tdays, s: Settings):
+    """Ranking skill from the most recent resolved out-of-sample candidates (look-back = tune_lookback_days);
+    falls back to the fold's calibration block when that history is too thin."""
+    if past_all is not None and len(past_all):
+        p = past_all[past_all["candidate"].astype(bool)]
+        p = p[p["date"] >= tdays[max(0, tdays.searchsorted(test_start) - s.tune_lookback_days)]]
+        if len(p) >= s.skill_min_n:
+            return ranking_skill(p["prob_raw"].to_numpy(float), p["label"].to_numpy(float), "past_oos", s.skill_min_n, s.skill_z)
+    m = cal["candidate"].to_numpy(bool) if "candidate" in cal else np.ones(len(cal), bool)
+    return ranking_skill(np.asarray(cal_prob, float)[m], cal["label"].to_numpy(float)[m], "calibration", s.skill_min_n, s.skill_z)
 
 
 def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: int | None = None,
@@ -217,6 +273,11 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
         test["level"] = ck.signal_levels(test["prob"].to_numpy(), test["agree"].to_numpy(), n_active, thr_high,
                                          thr_low, rules.high_frac, rules.low_frac, test["candidate"].to_numpy(bool))
         test.loc[~in_regime(test, rules.regime) & test["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
+        skill = None
+        if s.skill_gate:
+            skill = measure_skill(past_all, cal, cal_prob, f.test_start, tdays, s)
+            if not skill.ok:
+                test.loc[test["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
         pr = PriceRange(0.8).fit(fit[X_cols], fit["fwd_ret"], cal[X_cols], cal["fwd_ret"], s.seed)
         mid, lo, hi = pr.interval(test[X_cols])
         test["fwd_mid"], test["fwd_lo"], test["fwd_hi"] = mid, lo, hi
@@ -233,6 +294,7 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
                       "specialists": None if sp_test is None else {k: v.coefs() for k, v in sp_test.items()},
                       "vote_share": {c: round(float((test.loc[test["candidate"], f"v_{c}"] != 0).mean()), 3)
                                      for c in VOTING} if test["candidate"].any() else None, "rules": rules.as_dict(), "recalibrated": recal.cal is not None,
+                      "skill": None if skill is None else skill.as_dict(),
                       "n_high": int((test["level"] == "HIGH").sum()), "n_low": int((test["level"] == "LOW").sum()),
                       "hit_high": float(test.loc[test["level"] == "HIGH", "label"].mean()) if (test["level"] == "HIGH").any() else None})
         log.info("fold %s %s..%s high=%s", f.k, f.test_start.date(), f.test_end.date(), finfo[-1]["n_high"])

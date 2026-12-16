@@ -40,20 +40,13 @@ def test_features_stay_finite_through_the_tick(spiked):
 
 
 def test_atr_after_the_tick_is_contaminated(spiked):
-    """Documents the precondition of the xfail below: the 10x print sits inside the next decisions' ATR."""
+    """Precondition for the next test: the 10x print sits inside the next decisions' ATR."""
     g, j = spiked["g"], spiked["j"]
     after = g.iloc[j + 1: j + S.atr_window]
     assert (after["atr_pct"] > 0.5).all()
-    assert after["label"].notna().all() and (after["label"] == 0).all()
-    assert after["r_mult"].abs().max() < 0.2
+    # these decisions are left unscored (see the next test) instead of being booked as time-exit losses
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "BUG ce.backtest.engine.drop_bad_windows (with ce.features.technical.atr): only trades whose forward window "
-    "crosses the bad tick are blanked. The tick also sits in the 14-day ATR of the next atr_window-1 decisions "
-    "(ATR ~130% of price), so those trades are scored with a stop and target ~10x too wide: guaranteed time-exit "
-    "label 0 with tiny r_mult, polluting training labels. Decisions whose ATR window contains an unexplained jump "
-    "should be blanked too (or the tick cleaned)."))
 def test_trades_sized_off_a_contaminated_atr_are_not_scored(spiked):
     g, j = spiked["g"], spiked["j"]
     assert g.iloc[j + 1: j + S.atr_window]["label"].isna().all()
