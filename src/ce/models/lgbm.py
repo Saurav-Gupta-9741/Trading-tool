@@ -28,3 +28,11 @@ def predict(model, X: pd.DataFrame) -> np.ndarray:
 
 def importance(model, cols) -> pd.Series:
     return pd.Series(model.booster_.feature_importance("gain"), index=cols).sort_values(ascending=False)
+
+
+def fit_regressor(X: pd.DataFrame, y: pd.Series, seed: int = 7):
+    """Same shape of model as the classifier, for a continuous target (e.g. market-relative forward return)."""
+    import lightgbm as lgb
+
+    p = {k: v for k, v in PARAMS.items()}
+    return lgb.LGBMRegressor(**p, n_jobs=threads(), random_state=seed).fit(X, y)

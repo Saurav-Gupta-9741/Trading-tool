@@ -89,6 +89,12 @@ class Settings:
     # whether higher odds really hit more often (AUC lower bound above a coin flip's 0.5). If not, HIGH/LOW become
     # NO TRADE for that block. Too little resolved history -> the fold's own calibration block is used instead.
     skill_gate: bool = False
+    # Market-relative modelling (features/relative.py): xs_features adds within-day ranks of the stock features,
+    # residual (net-of-index) 1- and 5-day reversal and 12-1 month momentum; train_target "relative" trains the primary
+    # model to rank stocks against the day's median forward return instead of on the barrier hit.
+    xs_features: bool = True          # on since 17 Dec 2026: better odds error and HIGH results in India and the US
+    train_target: str = "barrier"
+    ev_filter: bool = False             # HIGH only when the predicted forward return beats cost_round_trip
     skill_min_n: int = 300              # fewest resolved rows before the measurement counts at all
     skill_z: float = 1.645              # one-sided 95% lower bound
     vote_margin_sd: float = 0.5         # a check votes when its score is >= half its own spread away from base
@@ -107,6 +113,10 @@ class Settings:
     max_per_sector: int = 2
     vix_pause_pct: float = 0.90
     results_blackout_days: int = 2   # no new signal when results are due within this many trading days
+    rank_n: int = 10                  # ranked portfolio: hold the top-n stocks by predicted forward return (fixed a priori)
+    rank_every: int = 20              # ranked portfolio: re-rank every this many trading days (fixed a priori)
+    rank_model: bool = False          # also fit a ranker on market-relative forward returns; the ranked portfolio uses it
+    rank_buffer: float = 2.0          # ranked portfolio: keep a holding while it ranks within top buffer x n (fixed a priori)
 
     # --- switches (off until keys / budget are supplied)
     use_kronos: bool = os.getenv("CE_USE_KRONOS", "0") == "1"

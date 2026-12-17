@@ -21,6 +21,7 @@ from ce.confidence.lookalike import LookalikeIndex, add_shape, emb_cols
 from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, ranking_skill, resolved_before, tune
 from ce.confidence.scoring import STACK_COLS, Stacker, logit, thresholds
 from ce.data.clean import point_in_time_universe
+from ce.features.relative import feature_cols, train_target
 from ce.features.technical import FEATURES, build_features
 from ce.labels.triple_barrier import label_panel
 from ce.learning.decay import DecayState
@@ -201,7 +202,7 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
     out, finfo, imp = [], [], None
     prev_test: pd.DataFrame | None = None
     history: list[pd.DataFrame] = []   # out-of-sample rows of earlier folds, for learning the signal rules
-    X_cols = [c for c in FEATURES if c in df.columns]
+    X_cols = feature_cols(FEATURES, df, s)
     for f in folds:
         train, test = df.loc[f.train_idx], df.loc[f.test_idx].copy()
         assert_no_holdout(train, h_start, f"fold {f.k} train")
@@ -209,9 +210,9 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
         fit_idx, cal_idx = inner_split(df, f.train_idx, 12, s.embargo_days, tdays)
         fit, cal = df.loc[fit_idx], df.loc[cal_idx].copy()
         base = float(train["label"].mean())
-        m_a = lgbm.fit(fit[X_cols], fit["label"].astype(int), s.seed)
+        m_a = lgbm.fit(fit[X_cols], train_target(fit, s), s.seed)
         cal["p_primary"] = lgbm.predict(m_a, cal[X_cols])
-        m_full = lgbm.fit(train[X_cols], train["label"].astype(int), s.seed)
+        m_full = lgbm.fit(train[X_cols], train_target(train, s), s.seed)
         test["p_primary"] = lgbm.predict(m_full, test[X_cols])
         imp = lgbm.importance(m_full, X_cols)
         cal["candidate"] = _candidates(cal, s.candidates_per_day)
@@ -281,6 +282,12 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
         pr = PriceRange(0.8).fit(fit[X_cols], fit["fwd_ret"], cal[X_cols], cal["fwd_ret"], s.seed)
         mid, lo, hi = pr.interval(test[X_cols])
         test["fwd_mid"], test["fwd_lo"], test["fwd_hi"] = mid, lo, hi
+        if s.rank_model:  # ranker on the forward return net of the day's universe mean (market-neutral ranking)
+            rel = train["fwd_ret"] - train.groupby("date")["fwd_ret"].transform("mean")
+            ok = rel.notna().to_numpy()
+            test["rank_score"] = lgbm.fit_regressor(train.loc[ok, X_cols], rel[ok], s.seed).predict(test[X_cols])
+        if s.ev_filter:  # cost-aware: a HIGH needs a predicted forward return above the round-trip cost
+            test.loc[(test["level"] == "HIGH") & ~(test["fwd_mid"] > s.cost_round_trip), "level"] = "NO TRADE"
         test["fold"] = f.k
         out.append(test)
         history.append(test[POOL_COLS])

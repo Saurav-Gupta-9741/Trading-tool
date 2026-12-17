@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ce.backtest.portfolio import cagr, max_drawdown, simulate
+from ce.backtest.ranked import simulate_ranked
 from ce.config import DISCLAIMER
 from ce.confidence.conformal import reliability
 from ce.confidence.scoring import wilson_lower
@@ -92,6 +93,9 @@ def build_report(res, data: dict, s, title: str, source_note: str) -> dict:
                       "curve": [[str(d.date()), round(float(v), 2), round(float(bv), 2)]
                                 for d, v, bv in zip(eq.index[::5], eq["equity"].iloc[::5], b.iloc[::5])]}
     rep["portfolio"] = port
+    # ranked portfolio: top-n by the predicted forward return, stats only (no daily curve in the JSON)
+    rep["ranked_portfolio"] = (simulate_ranked(o, data["prices"], s, score="rank_score" if "rank_score" in o else "fwd_mid", index=idx)[2]
+                               if "fwd_mid" in o and o["fwd_mid"].notna().any() else None)
     rep["gate"] = gate(rep)
     if res.importance is not None:
         rep["feature_importance"] = (res.importance / res.importance.sum()).round(4).head(12).to_dict()

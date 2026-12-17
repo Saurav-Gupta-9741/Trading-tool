@@ -1,0 +1,193 @@
+"""Ranked paper portfolio: hold the top-ranked stocks by the model's return prediction (research only, no orders).
+
+Every ``every`` trading days, on decision date t, stocks in the out-of-sample rows are ranked by ``score`` (default
+the predicted forward return ``fwd_mid``). Target holdings are the top ``n``; a stock already held is kept while it
+still ranks within the top ``buffer`` x n (to cut turnover), and the remaining slots are filled from the top. Targets
+are equal weight. All trades happen at the open of t+1, so nothing known after the close of t is used.
+
+Positions are marked to market at each close; a stock with no bar on a day keeps its last close. A held stock whose
+bars end before the data does (delisted / stopped trading) is sold at its last close and the cash waits for the next
+rebalance. Costs: half the round trip on every traded amount (sell and buy), so a replaced name pays a full round
+trip; the book is liquidated (half cost) on the last day so the initial buy is charged as a round trip too.
+
+The same engine runs an equal-weight portfolio of the whole universe, rebalanced on the same dates with the same
+costs, and the index benchmark is read when given.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pandas as pd
+
+from ce.backtest.portfolio import cagr, max_drawdown
+
+
+def _stats(eq: pd.Series, capital: float) -> dict:
+    if eq.empty:
+        return {"total_return": None, "cagr": None, "max_dd": None}
+    return {"total_return": float(eq.iloc[-1] / capital - 1), "cagr": cagr(eq), "max_dd": max_drawdown(eq)}
+
+
+def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
+    """Daily book. plan: {exec_pos: callable(held_cols:set) -> list[col]} decided on the day before exec_pos.
+    O / C: T x N opens / forward-filled closes (NaN before the first bar). last_bar[j]: last row with a real close."""
+    T, N = C.shape
+    h = cost / 2
+    sh = np.zeros(N)
+    cash = float(capital)
+    eq = np.full(T, np.nan)
+    trades: list[dict] = []
+    turns: list[float] = []
+    replaced: list[int] = []
+    end = T - 1
+
+    def trade(t, j, d_val, px, reason):
+        trades.append({"date": dates[t], "symbol": syms[j], "side": "buy" if d_val > 0 else "sell", "price": float(px),
+                       "value": float(abs(d_val)), "cost": float(abs(d_val) * h), "reason": reason})
+
+    for t in range(T):
+        if t in plan:
+            held = set(np.flatnonzero(sh > 0).tolist())
+            tgt = [j for j in plan[t](held)]
+            px = np.where(np.isfinite(O[t]), O[t], C[t - 1] if t > 0 else O[t])
+            px = np.where(np.isfinite(px), px, 0.0)
+            cur = sh * px
+            E = cash + cur.sum()
+            want = np.zeros(N)
+            if tgt and E > 0:
+                Enet = E
+                for _ in range(6):  # cost depends on the trades, which depend on equity after cost: fixed point
+                    want[:] = 0.0
+                    want[tgt] = Enet / len(tgt)
+                    Enet = E - h * np.abs(want - cur).sum()
+                want[:] = 0.0
+                want[tgt] = Enet / len(tgt)
+            d = want - cur
+            moved = np.flatnonzero(np.abs(d) > 1e-9 * max(E, 1.0))
+            for j in moved:
+                trade(t, j, d[j], px[j], "rebalance")
+            tc = h * np.abs(d).sum()
+            turns.append(float(0.5 * np.abs(d).sum() / E) if E > 0 else 0.0)
+            replaced.append(len(set(tgt) - held))
+            cash = E - want.sum() - tc
+            with np.errstate(divide="ignore", invalid="ignore"):
+                sh = np.where(want > 0, want / np.where(px > 0, px, np.nan), 0.0)
+            sh = np.nan_to_num(sh)
+        # stopped trading: sell at the last close on record
+        gone = np.flatnonzero((sh > 0) & (last_bar == t) & (t < end))
+        for j in gone:
+            v = sh[j] * C[t, j]
+            trade(t, j, -v, C[t, j], "delisted")
+            cash += v * (1 - h)
+            sh[j] = 0.0
+        val = np.nansum(sh * C[t])
+        if t == end and val > 0:  # liquidate so every buy pays a full round trip
+            for j in np.flatnonzero(sh > 0):
+                trade(t, j, -sh[j] * C[t, j], C[t, j], "final")
+            eq[t] = cash + val * (1 - h)
+        else:
+            eq[t] = cash + val
+    return (pd.Series(eq, index=pd.DatetimeIndex(dates), name="equity"), pd.DataFrame(trades), turns, replaced)
+
+
+def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fwd_mid", n: int | None = None,
+                    every: int | None = None, buffer: float | None = None, cost: float | None = None,
+                    index: pd.Series | pd.DataFrame | None = None) -> tuple[pd.Series, pd.DataFrame, dict]:
+    """Top-n by ``score``, rebalanced every ``every`` trading days with a hold buffer. Returns (daily equity starting
+    at s.capital, trades, stats). ``index``: optional benchmark closes (Series by date, or frame with date/close)."""
+    n = int(n if n is not None else getattr(s, "rank_n", 10))
+    every = int(every if every is not None else getattr(s, "rank_every", 20))
+    buffer = float(buffer if buffer is not None else getattr(s, "rank_buffer", 2.0))
+    cost = float(cost if cost is not None else s.cost_round_trip)
+    capital = float(s.capital)
+    keep_k = max(n, int(math.floor(buffer * n + 1e-9)))
+    empty = (pd.Series(dtype=float, name="equity"), pd.DataFrame(), {"n_rebalances": 0})
+
+    o = oos[["date", "symbol", score]].dropna()
+    if o.empty or prices.empty:
+        return empty
+    o = o.assign(date=pd.to_datetime(o["date"])).groupby(["date", "symbol"], as_index=False)[score].last()
+    p = prices.assign(date=pd.to_datetime(prices["date"]))
+    cal = pd.DatetimeIndex(sorted(p["date"].unique()))
+    d0 = o["date"].min()
+    cal = cal[cal >= d0]
+    pos = {d: i for i, d in enumerate(cal)}
+    odates = [d for d in sorted(o["date"].unique()) if d in pos]
+    dec = []
+    for d in odates:  # every `every` trading days on the price calendar
+        if not dec or pos[d] - pos[dec[-1]] >= every:
+            dec.append(d)
+    dec = [d for d in dec if pos[d] + 1 < len(cal)]
+    if not dec:
+        return empty
+    last = min(len(cal) - 1, pos[dec[-1]] + every)
+    cal = cal[: last + 1]
+    syms = sorted(set(o["symbol"]) & set(p["symbol"]))
+    col = {sy: j for j, sy in enumerate(syms)}
+    p = p[p["symbol"].isin(col) & (p["date"] <= cal[-1])]
+    O = p.pivot_table(index="date", columns="symbol", values="open", aggfunc="last").reindex(index=cal, columns=syms)
+    Craw = p.pivot_table(index="date", columns="symbol", values="close", aggfunc="last").reindex(index=cal, columns=syms)
+    has = Craw.notna().to_numpy()
+    last_bar = np.where(has.any(0), len(cal) - 1 - np.argmax(has[::-1], axis=0), -1)
+    O, C = O.to_numpy(float), Craw.ffill().to_numpy(float)
+
+    ranks = {d: g.sort_values(score, ascending=False, kind="mergesort")["symbol"].tolist()
+             for d, g in o[o["date"].isin(dec)].groupby("date")}
+
+    def eligible(d):  # ranked names that can be bought at the next open
+        e = pos[d] + 1
+        return [col[sy] for sy in ranks.get(d, []) if sy in col and np.isfinite(O[e, col[sy]]) and O[e, col[sy]] > 0]
+
+    def top_plan(d):
+        def f(held):
+            el = eligible(d)
+            keep = [j for j in el[:keep_k] if j in held][:n]
+            rest = [j for j in el if j not in keep]
+            return keep + rest[: n - len(keep)]
+        return f
+
+    def all_plan(d):
+        return lambda held: eligible(d)
+
+    dates = list(cal)
+    eq, trades, turns, repl = _engine(dates, syms, O, C, last_bar, {pos[d] + 1: top_plan(d) for d in dec}, capital, cost)
+    ueq, _, uturns, _ = _engine(dates, syms, O, C, last_bar, {pos[d] + 1: all_plan(d) for d in dec}, capital, cost)
+    first = pos[dec[0]]  # the curve starts on the first decision date, at capital
+    eq, ueq = eq.iloc[first:], ueq.iloc[first:]
+
+    st = {"score": score, "n": n, "every": every, "buffer": buffer, "cost_round_trip": cost,
+          "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()), **_stats(eq, capital),
+          "n_rebalances": len(dec), "avg_turnover": float(np.mean(turns[1:])) if len(turns) > 1 else None,
+          "avg_names_replaced": float(np.mean(repl[1:])) if len(repl) > 1 else None,
+          "trades": int(len(trades))}
+    u = _stats(ueq, capital)
+    st["universe_eq"] = {**u, "avg_turnover": float(np.mean(uturns[1:])) if len(uturns) > 1 else None}
+    st["excess_cagr_vs_universe"] = (st["cagr"] - u["cagr"]) if st["cagr"] is not None and u["cagr"] is not None else None
+    st["index"], st["excess_cagr_vs_index"] = None, None
+    if index is not None:
+        ix = index.set_index("date")["close"] if isinstance(index, pd.DataFrame) else index
+        ix = ix.copy()
+        ix.index = pd.to_datetime(ix.index)
+        b = ix.sort_index().reindex(eq.index).ffill().dropna()
+        if len(b) > 1:
+            b = b / b.iloc[0] * capital
+            st["index"] = _stats(b, capital)
+            st["excess_cagr_vs_index"] = st["cagr"] - st["index"]["cagr"]
+            st.update(risk_split(eq, b))
+    return eq, trades, st
+
+
+def risk_split(eq: pd.Series, bench: pd.Series) -> dict:
+    """How much of the return is extra market risk (beta) and how much is stock picking (alpha, with a t-stat on
+    daily residual returns). A CAGR above the index with alpha near zero means the beat came from taking more risk."""
+    r = eq.pct_change()
+    m = bench.reindex(eq.index).ffill().pct_change()
+    d = pd.concat([r, m], axis=1).dropna()
+    if len(d) < 60 or d.iloc[:, 1].var() == 0:
+        return {"beta": None, "alpha_per_year": None, "alpha_t": None, "vol": None, "index_vol": None}
+    r, m = d.iloc[:, 0], d.iloc[:, 1]
+    beta = float(np.cov(r, m)[0, 1] / m.var())
+    res = r - beta * m
+    return {"beta": beta, "alpha_per_year": float(res.mean() * 250), "alpha_t": float(res.mean() / res.std() * np.sqrt(len(res))),
+            "vol": float(r.std() * np.sqrt(250)), "index_vol": float(m.std() * np.sqrt(250))}

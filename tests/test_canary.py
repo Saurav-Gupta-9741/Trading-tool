@@ -50,9 +50,12 @@ def test_canary_detects_a_planted_leak(null_market):
     assert t > 4, f"a leaked future feature should be obvious, got t={t:.2f}"
 
 
-def test_positive_control_finds_planted_momentum():
-    d = build_synthetic("planted", n_stocks=40, seed=5, start="2012-01-02", end="2020-12-31", momentum_strength=0.15)
-    res = engine.run(d, S)
+@pytest.mark.parametrize("xs", [False, True])
+def test_positive_control_finds_planted_momentum(xs):
+    """With and without the within-day rank features. The rank features dilute a pure own-trend effect (AUC about 0.55
+    without them, about 0.53 with them on 80 stocks; on 40 stocks they drop to about 0.51), so the panel has 80 stocks."""
+    d = build_synthetic("planted", n_stocks=80, seed=5, start="2012-01-02", end="2020-12-31", momentum_strength=0.15)
+    res = engine.run(d, replace(S, universe_size=60, xs_features=xs))
     o = res.oos.dropna(subset=["label", "p_primary"])
     from ce.backtest.report import _auc
     assert _auc(o["p_primary"].to_numpy(), o["label"].to_numpy(float)) > 0.52

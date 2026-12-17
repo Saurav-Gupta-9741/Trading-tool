@@ -47,6 +47,8 @@ def expanding_pct_rank(s: pd.Series, min_periods: int = 250) -> pd.Series:
 def market_features(index: pd.DataFrame, macro: pd.DataFrame | None) -> pd.DataFrame:
     m = index[["date", "close"]].rename(columns={"close": "idx_close"}).sort_values("date").copy()
     lc = np.log(m["idx_close"])
+    m["idx_ret_1"] = lc.diff(1)
+    m["idx_ret_5"] = lc.diff(5)
     m["idx_ret_20"] = lc.diff(20)
     m["idx_ret_60"] = lc.diff(60)
     m["idx_above_ma200"] = (m["idx_close"] > m["idx_close"].rolling(200, min_periods=200).mean()).astype(float)
@@ -112,4 +114,6 @@ def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFram
     # cross-sectional ranks use only same-day values
     f["xs_rank_20"] = f.groupby("date")["ret_20"].rank(pct=True)
     f["xs_rank_60"] = f.groupby("date")["ret_60"].rank(pct=True)
+    from ce.features.relative import add_relative
+    f = add_relative(f)
     return f.sort_values(["symbol", "date"]).reset_index(drop=True)

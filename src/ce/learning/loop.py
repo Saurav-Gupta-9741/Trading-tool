@@ -24,6 +24,7 @@ from ce.confidence import checks as ck
 from ce.confidence.conformal import PriceRange, reliability
 from ce.confidence.lookalike import LookalikeIndex
 from ce.confidence.scoring import Stacker, thresholds
+from ce.features.relative import feature_cols, train_target
 from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, ranking_skill, tune
 from ce.features.technical import FEATURES
 from ce.labels.triple_barrier import triple_barrier
@@ -82,8 +83,8 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     tdays = pd.DatetimeIndex(sorted(prices["date"].unique()))
     fit_idx, cal_idx = inner_split(df, df.index.to_numpy(), 12, s.embargo_days, tdays)
     fit, cal = df.loc[fit_idx], df.loc[cal_idx].copy()
-    cols = [c for c in FEATURES if c in df]
-    m_a = lgbm.fit(fit[cols], fit["label"].astype(int), s.seed)
+    cols = feature_cols(FEATURES, df, s)
+    m_a = lgbm.fit(fit[cols], train_target(fit, s), s.seed)
     cal["p_primary"] = lgbm.predict(m_a, cal[cols])
     cal["candidate"] = (cal.groupby("date")["p_primary"].rank(ascending=False, method="first") <= s.candidates_per_day).to_numpy()
     base = float(fit["label"].mean())
@@ -125,7 +126,7 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
         rules = tune(pool[POOL_COLS], be, s)
         if s.target_precision is None:
             thr_high = be + rules.margin
-    primary = lgbm.fit(df[cols], df["label"].astype(int), s.seed)
+    primary = lgbm.fit(df[cols], train_target(df, s), s.seed)
     pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed)
     lm = LiveModel(str(df["date"].max().date()), primary, st, pr, thr_low, thr_high, base, rates, cols,
                    float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout,
@@ -260,6 +261,8 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
     today.loc[today["results_due_soon"] & today["level"].isin(["HIGH", "LOW"]), "level"] = "NO TRADE"
     vix = today["vix_pct"] if "vix_pct" in today else pd.Series(np.nan, index=today.index)
     mid, lo, hi = lm.price_range.interval(today[lm.cols])
+    if s.ev_filter:
+        today.loc[(today["level"] == "HIGH").to_numpy() & ~(np.asarray(mid) > s.cost_round_trip), "level"] = "NO TRADE"
     hit, n_hit = track_record(ledger)
     cards = []
     for (i, r), m, a, b in zip(today.iterrows(), mid, lo, hi):

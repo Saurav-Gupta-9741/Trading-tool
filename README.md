@@ -75,6 +75,40 @@ were chosen after looking at 2015-2025, so even the small improvement is not pro
 
 Full reports: `reports/compare/*.json`.
 
+### Round of 17 December 2026: ideas from the research on short-term signals
+
+Five ideas from published work were tried, each walk-forward on 2015-2025 (holdout still locked):
+
+| Idea | India HIGH result | India portfolio a year | US HIGH result | US portfolio a year | Kept? |
+|---|---|---|---|---|---|
+| Baseline (v8 India, us_v2 US) | -0.07R, odds error 3.7 | -6.9% | +0.03R, odds error 4.4 | -1.2% | |
+| Within-day ranks, net-of-index reversal, 12-1 momentum (`xs_features`) | -0.00R, odds error 3.4 | +0.3% | -0.01R, odds error 3.7 | -0.6% | **yes, now default** |
+| Train on "beat the market" instead of the barrier label (`train_target=relative`) | not run | | -0.05R | -9.5%, worst fall -70% | no |
+| Trade only when expected move beats costs (`ev_filter`) | -0.15R | -4.6% | +0.05R, odds error 4.4 | -1.5% | no |
+| Separate ranker on market-relative returns (`rank_model`) | ranked portfolio 8.1% | | ranked portfolio 34.2% (see below) | | no |
+
+**Ranked top-10 portfolio.** The model's daily ranking was also tested directly: hold the 10 stocks with the highest
+expected move, rebalance every 20 trading days, keep a stock while it stays in the top 20, cost charged on turnover
+(`ce.backtest.ranked`, now in every report as `ranked_portfolio`). In India with the new features this made **16.0% a
+year against 12.7% for the Nifty** and 10.1% for an equal-weight basket of the same stocks, worst fall -38.5% against
+-36%. The daily rank correlation of the expected move with the real move is about 0.05 in India and about 0.015 in the US.
+
+**Where that beat comes from.** Split into market exposure and the rest, the ranked portfolio moves 1.22 times as much as
+the Nifty (beta 1.22, yearly swings 24% against 15%). What is left after that, the stock-picking part, is about +1.9% a
+year with a t-statistic of 0.4, which is well inside luck. In the US the market-relative ranker's portfolio made 34.2% a year (beta 1.24, stock-picking part +20% a year, t 2.3),
+but it holds mostly very volatile stocks (yearly swings 40%) and the US data contains only stocks that survived to today.
+Picking volatile survivors looks brilliant in hindsight, so this number is not trusted. The same ranker did worse than
+the default in India, where the data does include delisted stocks.
+
+In plain words: the new features made the signals a little less bad in both markets, and the model does rank Indian
+stocks slightly better than chance. But the extra return of the ranked portfolio comes mostly from taking more market
+risk, not from proven skill, and many ideas were tried on the same years, which makes a lucky result more likely. There
+is still no proven edge after costs.
+
+One cost of the new features: on a synthetic market where each stock simply keeps its own 60-day trend, they make that
+trend harder to find (ranking skill about 0.53 instead of 0.55 on 80 stocks, and close to chance on 40). Real markets
+did better with them, so they stay on, and the positive-control test now checks both settings.
+
 ### Stress kit: how the model does in real past crises
 
 `ce stress --oos PATH --out PATH.json` takes a backtest's out-of-sample rows (for example `data/v6_oos.parquet`) and
