@@ -5,9 +5,11 @@ import matplotlib.ticker
 from ce.config import SETTINGS
 from ce.data import store
 from ce.backtest.ranked import simulate_ranked
-OUT = "/mnt/project-files/confidence-engine-charts"
+import os
+OUT = "reports/charts"
+os.makedirs(OUT, exist_ok=True)
 data = store.load("nse_mirror")
-o = pd.read_parquet("/home/user/confidence-engine/data/r3_in_base_oos.parquet")
+o = pd.read_parquet("reports/backtest_nse_mirror_oos.parquet")
 p = data["prices"]; p = p.assign(date=pd.to_datetime(p["date"]))
 
 # ---- 1. one stock, candles + HIGH trades (non-overlapping, as one position at a time would trade)

@@ -257,6 +257,19 @@ circuit-locked days, the results-date blackout over holidays, and telling a real
 python -m pytest tests/kits
 ```
 
+## Use it on TradingView or other charts
+
+TradingView indicators can't read files, so the tool writes the signals into a small indicator script for one stock:
+
+    python -m ce.export.tradingview --input reports/backtest_nse_mirror_oos.parquet --symbol RELIANCE --out exports/
+
+Open TradingView, open the NSE daily chart of that stock, open the Pine Editor, paste `exports/tradingview_RELIANCE.pine`,
+and press "Add to chart". Each HIGH/LOW signal shows as a label with its odds, a green dashed target line and a red
+dashed stop line. `exports/signals.csv` has the same signals for a spreadsheet. Re-export after each nightly run.
+Signal prices follow NSE's prices on that day; if a stock later had a split or bonus, TradingView's adjusted chart
+shows older bars at the adjusted price, so old levels can sit off the candles. `scripts/make_charts.py` draws the
+same view as a picture.
+
 ## Compared with Indian screener and signal tools
 
 Chartink, StockEdge, Trendlyne, Tickertape, Screener.in, Sharpely and Tapetide (and the AI assistants inside broker

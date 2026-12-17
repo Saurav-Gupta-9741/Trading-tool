@@ -11,3 +11,4 @@ __pycache__/
 .heavy.lock
 reports/dashboard/*.csv
 logs/
+exports/
