@@ -113,9 +113,9 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     if s.skill_gate:
         live_pool = pool.iloc[len(cal_pool):]
         sk = (ranking_skill(live_pool["prob_raw"].to_numpy(float), live_pool["label"].to_numpy(float), "live_ledger",
-                            s.skill_min_n, s.skill_z) if len(live_pool) >= s.skill_min_n else
+                            s.skill_min_n, s.skill_z, dates=live_pool["date"].to_numpy(), block=s.horizon) if len(live_pool) >= s.skill_min_n else
               ranking_skill(cal_pool["prob_raw"].to_numpy(float), cal_pool["label"].to_numpy(float), "calibration",
-                            s.skill_min_n, s.skill_z))
+                            s.skill_min_n, s.skill_z, dates=cal_pool["date"].to_numpy(), block=s.horizon))
         skill = sk.as_dict()
     recal = Recalibrator(s.recalibrate_min_n).fit(pool["prob_raw"].to_numpy(float), pool["label"].to_numpy(float))
     pool = pool.assign(prob=recal.transform(pool["prob_raw"].to_numpy(float)))

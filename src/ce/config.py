@@ -117,6 +117,7 @@ class Settings:
     rank_every: int = 20              # ranked portfolio: re-rank every this many trading days (fixed a priori)
     rank_model: bool = False          # also fit a ranker on market-relative forward returns; the ranked portfolio uses it
     rank_buffer: float = 2.0          # ranked portfolio: keep a holding while it ranks within top buffer x n (fixed a priori)
+    hedge_lookback: int = 250         # days of past returns used to size the market hedge in the market-neutral test
 
     # --- switches (off until keys / budget are supplied)
     use_kronos: bool = os.getenv("CE_USE_KRONOS", "0") == "1"

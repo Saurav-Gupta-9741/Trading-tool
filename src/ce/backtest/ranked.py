@@ -55,14 +55,20 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
             cur = sh * px
             E = cash + cur.sum()
             want = np.zeros(N)
-            if tgt and E > 0:
-                Enet = E
+            # a holding with no bar today cannot be traded: it stays as it is, at its last price
+            stuck = (~(np.isfinite(O[t]) & (O[t] > 0))) & (sh > 0)
+            tgt = [j for j in tgt if not stuck[j]]
+            Efree = E - cur[stuck].sum()
+            if tgt and Efree > 0:
+                Enet = Efree
                 for _ in range(6):  # cost depends on the trades, which depend on equity after cost: fixed point
                     want[:] = 0.0
                     want[tgt] = Enet / len(tgt)
-                    Enet = E - h * np.abs(want - cur).sum()
+                    want[stuck] = cur[stuck]
+                    Enet = Efree - h * np.abs(want - cur).sum()
                 want[:] = 0.0
                 want[tgt] = Enet / len(tgt)
+            want[stuck] = cur[stuck]
             d = want - cur
             moved = np.flatnonzero(np.abs(d) > 1e-9 * max(E, 1.0))
             for j in moved:
@@ -164,7 +170,8 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     u = _stats(ueq, capital)
     st["universe_eq"] = {**u, "avg_turnover": float(np.mean(uturns[1:])) if len(uturns) > 1 else None}
     st["excess_cagr_vs_universe"] = (st["cagr"] - u["cagr"]) if st["cagr"] is not None and u["cagr"] is not None else None
-    st["index"], st["excess_cagr_vs_index"] = None, None
+    st["hedged_universe"] = hedged(eq, ueq, fixed_beta=1.0)
+    st["index"], st["excess_cagr_vs_index"], st["hedged_index"] = None, None, None
     if index is not None:
         ix = index.set_index("date")["close"] if isinstance(index, pd.DataFrame) else index
         ix = ix.copy()
@@ -175,6 +182,7 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
             st["index"] = _stats(b, capital)
             st["excess_cagr_vs_index"] = st["cagr"] - st["index"]["cagr"]
             st.update(risk_split(eq, b))
+            st["hedged_index"] = hedged(eq, b, lookback=s.hedge_lookback)
     return eq, trades, st
 
 
@@ -191,3 +199,32 @@ def risk_split(eq: pd.Series, bench: pd.Series) -> dict:
     res = r - beta * m
     return {"beta": beta, "alpha_per_year": float(res.mean() * 250), "alpha_t": float(res.mean() / res.std() * np.sqrt(len(res))),
             "vol": float(r.std() * np.sqrt(250)), "index_vol": float(m.std() * np.sqrt(250))}
+
+
+def hedged(eq: pd.Series, bench: pd.Series, lookback: int = 250, fixed_beta: float | None = None) -> dict:
+    """Market-neutral test: the portfolio's daily return minus beta times the benchmark's, where beta is estimated
+    only from the previous ``lookback`` days (no look-ahead) unless ``fixed_beta`` is given (1.0 against an
+    equal-weight basket of the same stocks). What is left is stock-picking skill. Hedge costs are not charged, so this
+    is an upper bound. t uses non-overlapping 20-day blocks so it is not inflated by daily noise clustering."""
+    r = eq.pct_change()
+    m = bench.reindex(eq.index).ffill().pct_change()
+    d = pd.concat([r.rename("r"), m.rename("m")], axis=1).dropna()
+    empty = {"cagr": None, "vol": None, "sharpe": None, "t": None, "max_dd": None, "avg_beta": None, "days": 0}
+    if len(d) < 60:
+        return empty
+    if fixed_beta is None:
+        cov = d["r"].rolling(lookback, min_periods=60).cov(d["m"])
+        beta = (cov / d["m"].rolling(lookback, min_periods=60).var()).shift(1)
+    else:
+        beta = pd.Series(fixed_beta, index=d.index)
+    h = (d["r"] - beta * d["m"]).dropna()
+    if len(h) < 60:
+        return empty
+    curve = (1 + h).cumprod()
+    blocks = np.log1p(h).groupby(np.arange(len(h)) // 20).sum()
+    t = float(blocks.mean() / blocks.std(ddof=1) * np.sqrt(len(blocks))) if len(blocks) > 2 and blocks.std() > 0 else None
+    vol = float(h.std() * np.sqrt(250))
+    return {"cagr": float(curve.iloc[-1] ** (250 / len(h)) - 1), "vol": vol,
+            "sharpe": float(h.mean() * 250 / vol) if vol > 0 else None, "t": t,
+            "max_dd": float((curve / curve.cummax() - 1).min()), "avg_beta": float(beta.reindex(h.index).mean()),
+            "days": int(len(h))}

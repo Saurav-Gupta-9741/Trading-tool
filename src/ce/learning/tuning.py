@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from ce.backtest.stress import DEFAULT_BLOCK, block_day_weights, day_index
 from ce.confidence.checks import required_votes
 
 POOL_COLS = ["date", "prob", "prob_raw", "agree", "n_active", "candidate", "r_mult", "label", "vix_pct", "idx_above_ma200"]
@@ -68,11 +69,32 @@ def resolved_before(df: pd.DataFrame, cutoff: pd.Timestamp, tdays: pd.DatetimeIn
     return df[(pos + horizon + 1) < cut]
 
 
-def lcb(r: np.ndarray, z: float = 1.0) -> float:
-    r = r[np.isfinite(r)]
-    if len(r) < 2:
+def lcb(r: np.ndarray, z: float = 1.0, day: np.ndarray | None = None, block: int | None = None) -> float:
+    """Mean minus ``z`` standard errors, with an overlap-aware (block) standard error.
+
+    Signals whose outcome windows overlap are not independent, so the error is computed on sums over blocks of
+    ``block`` consecutive trading days (default: the label horizon), with the covariance of neighbouring blocks added
+    at Bartlett weight 1/2 (an episode can straddle a block edge). ``day`` is each row's trading-day position (see
+    ``ce.backtest.stress.day_index``); without it rows are taken as consecutive days in the order given. Closed form,
+    so it stays cheap inside the tuning grid.
+    """
+    r = np.asarray(r, float)
+    ok = np.isfinite(r)
+    r = r[ok]
+    n = len(r)
+    if n < 2:
         return -np.inf
-    return float(r.mean() - z * r.std(ddof=1) / np.sqrt(len(r)))
+    m = float(r.mean())
+    d = np.arange(n) if day is None else np.asarray(day, int)[ok]
+    L = max(1, int(block or DEFAULT_BLOCK))
+    b = (d - d.min()) // L
+    e = np.bincount(b, weights=r - m)                   # residual sum per block (empty blocks give 0)
+    var_b = float(e @ e + e[1:] @ e[:-1])               # lag-0 plus 2 * 1/2 * lag-1
+    g = int(np.count_nonzero(np.bincount(b)))
+    se_iid = r.std(ddof=1) / np.sqrt(n)
+    se_blk = np.sqrt(max(var_b, 0.0) * g / max(g - 1, 1)) / n if g >= 2 else np.inf
+    # never narrower than the row-wise error: overlap can only remove information
+    return float(m - z * max(se_iid, se_blk))
 
 
 @dataclass
@@ -109,6 +131,8 @@ def tune(pool: pd.DataFrame, be: float, s) -> Rules:
         return fall
     p, ag, na, r = (pool["prob"].to_numpy(float), pool["agree"].to_numpy(float),
                     pool["n_active"].to_numpy(int), pool["r_mult"].to_numpy(float))
+    day = day_index(pool["date"].to_numpy()) if "date" in pool else None
+    hz = getattr(s, "horizon", DEFAULT_BLOCK)
     regimes = getattr(s, "tune_regimes", ("any",))
     masks = {g: in_regime(pool, g) for g in regimes}
     best_hi = (-np.inf, None, 0)
@@ -119,7 +143,7 @@ def tune(pool: pd.DataFrame, be: float, s) -> Rules:
                 sel = rm & (p >= be + m) & (ag >= need)
                 if sel.sum() < s.tune_min_signals:
                     continue
-                v = lcb(r[sel])
+                v = lcb(r[sel], day=None if day is None else day[sel], block=hz)
                 if v > best_hi[0]:
                     best_hi = (v, (m, f, g), int(sel.sum()))
     g = best_hi[1][2] if best_hi[1] is not None else "any"
@@ -128,7 +152,7 @@ def tune(pool: pd.DataFrame, be: float, s) -> Rules:
         sel = masks.get(g, masks[next(iter(masks))]) & (p >= be) & (ag >= _need(f, na))
         if sel.sum() < s.tune_min_signals:
             continue
-        v = lcb(r[sel])
+        v = lcb(r[sel], day=None if day is None else day[sel], block=hz)
         if v > best_lo[0]:
             best_lo = (v, f, int(sel.sum()))
     if best_hi[1] is None and best_lo[1] is None:
@@ -151,13 +175,21 @@ class Skill:
         return {"auc": self.auc, "lcb": self.lcb, "n": self.n, "source": self.source, "ok": self.ok}
 
 
-def ranking_skill(score: np.ndarray, label: np.ndarray, source: str, min_n: int, z: float = 1.645) -> Skill:
-    """AUC of the odds against what happened, with a one-sided lower bound (Hanley-McNeil standard error).
+def ranking_skill(score: np.ndarray, label: np.ndarray, source: str, min_n: int, z: float = 1.645, dates=None,
+                  block: int | None = None, n_boot: int = 200, seed: int = 0) -> Skill:
+    """AUC of the odds against what happened, with a one-sided lower bound that allows for overlapping outcomes.
 
     The gate opens only when the lower bound is above 0.5, i.e. when past out-of-sample signals show, with about 95%
     confidence, that higher odds really did hit more often. 0.5 is not a tuned number: it is what a coin flip scores.
     With fewer than ``min_n`` resolved rows there is no evidence either way and the gate stays shut.
+
+    Signals on nearby days share most of their ``block``-day outcome window (default: the label horizon), so rows are
+    not independent. With ``dates`` the standard error is a moving-block bootstrap over trading days (seeded; one sort,
+    then O(rows) per draw). Without dates the Hanley-McNeil error is computed with the positive and negative counts
+    divided by ``block``, i.e. each row is assumed to overlap with about ``block`` others. Either way the error is
+    never smaller than the row-wise Hanley-McNeil one.
     """
+    from scipy.stats import rankdata
     from sklearn.metrics import roc_auc_score
 
     score, label = np.asarray(score, float), np.asarray(label, float)
@@ -169,7 +201,32 @@ def ranking_skill(score: np.ndarray, label: np.ndarray, source: str, min_n: int,
     if n < min_n or n1 < 10 or n0 < 10:
         return Skill(None, None, n, source, False)
     a = float(roc_auc_score(label, score))
-    q1, q2 = a / (2 - a), 2 * a * a / (1 + a)
-    se = float(np.sqrt((a * (1 - a) + (n1 - 1) * (q1 - a * a) + (n0 - 1) * (q2 - a * a)) / (n1 * n0)))
+
+    def hanley_mcneil(p1: float, p0: float) -> float:
+        q1, q2 = a / (2 - a), 2 * a * a / (1 + a)
+        return float(np.sqrt(max(a * (1 - a) + (p1 - 1) * (q1 - a * a) + (p0 - 1) * (q2 - a * a), 0.0) / (p1 * p0)))
+
+    se = hanley_mcneil(n1, n0)
+    L = max(1, int(block or DEFAULT_BLOCK))
+    if dates is None:
+        se = max(se, hanley_mcneil(max(n1 / L, 2.0), max(n0 / L, 2.0)))
+    else:
+        w_day, day = block_day_weights(day_index(np.asarray(dates)[m]), L, n_boot, seed)
+        # weighted Mann-Whitney: for each positive, the weight of negatives scoring below it (+ half the ties)
+        order = np.argsort(score, kind="mergesort")
+        sc, y, dd = score[order], label[order] == 1, day[order]
+        rk = rankdata(sc, method="min") - 1               # first index of each tie group in sorted order
+        rk_hi = rankdata(sc, method="max")                # one past the last index of each tie group
+        aucs = np.empty(n_boot)
+        for b in range(n_boot):
+            w = w_day[b, dd]
+            wn = np.where(y, 0.0, w)
+            cn = np.r_[0.0, np.cumsum(wn)]
+            below, upto = cn[rk], cn[rk_hi]
+            wp = np.where(y, w, 0.0)
+            W1, W0 = wp.sum(), wn.sum()
+            aucs[b] = (wp @ (below + 0.5 * (upto - below))) / (W1 * W0) if W1 > 0 and W0 > 0 else np.nan
+        if np.isfinite(aucs).sum() >= 10:
+            se = max(se, float(np.nanstd(aucs, ddof=1)))
     lcb = a - z * se
     return Skill(a, lcb, n, source, bool(lcb > 0.5))

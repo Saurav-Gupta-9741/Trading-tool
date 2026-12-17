@@ -45,6 +45,21 @@ def test_liquid_symbols_keeps_index_and_top_names():
     assert {"C", "B", bm.INDEX_SYMBOL} <= keep and "A" not in keep
 
 
+
+def test_liquid_symbols_is_point_in_time():
+    """Kept if top-N on any day it already had `min_days` rows; a brief liquid spell before a delisting still counts,
+    a spike before the stock has enough history does not."""
+    days = pd.bdate_range("2024-01-01", periods=30)
+    raw = _raw(days, ["A", "B", "C"])
+    late = raw[raw["symbol"] == "A"].copy()
+    late["symbol"], late["volume"] = "SHORT", 1e6                   # very liquid only on its last 3 days
+    late = late.iloc[:20]
+    late.loc[late.index[:17], "volume"] = 1.0
+    young = raw[raw["symbol"] == "A"].iloc[:4].copy()
+    young["symbol"], young["volume"] = "YOUNG", 1e6                 # liquid only while it has < 5 rows
+    keep = bm.liquid_symbols(pd.concat([raw, late, young], ignore_index=True), top=2, min_days=5)
+    assert "SHORT" in keep and "YOUNG" not in keep
+
 def test_sector_series_equal_weight_no_lookahead():
     days = pd.bdate_range("2024-01-01", periods=5)
     prices = pd.DataFrame({"date": np.repeat(days, 2), "symbol": ["X", "Y"] * 5,

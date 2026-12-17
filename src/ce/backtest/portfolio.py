@@ -87,15 +87,10 @@ def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), r
     by_day = {d: g for d, g in sig.groupby("entry_date")}
     dates = closes.index[(closes.index >= signals["date"].min()) & (closes.index <= max(signals["exit_date"].max(), sig["exit_date"].max() if len(sig) else signals["exit_date"].max()))]
     cash, pos, trades, curve = s.capital, {}, [], []
+    equity = cash   # sizing equity: marked at the previous day's closes (nothing of day d is known at its open)
     for d in dates:
-        # exits first (at the recorded exit price on the exit date)
-        for sym in [k for k, p in pos.items() if p["exit_date"] <= d]:
-            p = pos.pop(sym)
-            proceeds = p["shares"] * p["exit"] * (1 - cost / 2)
-            cash += proceeds
-            trades.append({**p["row"], "shares": p["shares"], "pnl": proceeds - p["cost_basis"],
-                           "ret_trade": proceeds / p["cost_basis"] - 1})
-        equity = cash + sum(p["shares"] * closes.at[d, k] for k, p in pos.items() if np.isfinite(closes.at[d, k]))
+        # 1) entries at the OPEN of d (signals from d-1), sized from the previous close's equity, with the cash and
+        #    slots held at the open, i.e. before any of day d's exits.
         if d in by_day:
             for r in by_day[d].itertuples():
                 if len(pos) >= s.max_positions:
@@ -119,8 +114,16 @@ def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), r
                                                               "label": r.label, "prob": r.prob, "level": r.level,
                                                               "exit_delay_days": getattr(r, "exit_delay_days", 0),
                                                               "exit_unfilled": getattr(r, "exit_unfilled", False)}}
+        # 2) exits during / at the close of d (stop, target, time; locked-day exits already moved by apply_circuit_locks)
+        for sym in [k for k, p in pos.items() if p["exit_date"] <= d]:
+            p = pos.pop(sym)
+            proceeds = p["shares"] * p["exit"] * (1 - cost / 2)
+            cash += proceeds
+            trades.append({**p["row"], "shares": p["shares"], "pnl": proceeds - p["cost_basis"],
+                           "ret_trade": proceeds / p["cost_basis"] - 1})
         mtm = cash + sum(p["shares"] * closes.at[d, k] for k, p in pos.items() if np.isfinite(closes.at[d, k]))
         curve.append({"date": d, "equity": mtm, "open_positions": len(pos)})
+        equity = mtm
     eq = pd.DataFrame(curve).set_index("date")
     return eq, pd.DataFrame(trades)
 

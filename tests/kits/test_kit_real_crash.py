@@ -31,7 +31,7 @@ def _gap_bars(after, vol_mult=1.0, vol_days=3):
 
 
 def _blanked(p, **kw):
-    return drop_bad_windows(p, _labs(p), H, S.max_overnight_gap, **kw)["label"].isna().to_numpy()
+    return drop_bad_windows(p, _labs(p), H, S.max_overnight_gap, **kw)["bad_window"].to_numpy(bool)
 
 
 def test_crash_that_holds_on_heavy_volume_is_kept():

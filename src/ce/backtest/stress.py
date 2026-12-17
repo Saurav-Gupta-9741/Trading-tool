@@ -23,6 +23,8 @@ import math
 import numpy as np
 import pandas as pd
 
+from ce.config import Settings
+
 RESEARCH_START = pd.Timestamp("2015-06-22")
 RESEARCH_END = pd.Timestamp("2025-11-04")
 MIN_SIGNALS = 30          # below this a window says "too few to judge"
@@ -67,11 +69,85 @@ def wilson(k: int, n: int, z: float = 1.959964) -> tuple[float, float] | tuple[N
     return (max(0.0, mid - half), min(1.0, mid + half))
 
 
-def mean_ci(x: np.ndarray, dates: np.ndarray, n_boot: int = 1000, seed: int = 0) -> tuple:
-    """Mean with a 95% bootstrap interval that resamples whole days.
+# Signals overlap in time: a signal today and one on the same stock tomorrow share almost the whole outcome window
+# (the label horizon), so rows are not independent. Every interval below resamples blocks of ``horizon`` consecutive
+# trading days (a circular moving-block bootstrap), which keeps both same-day clustering and that overlap.
+DEFAULT_BLOCK = Settings.horizon
 
-    Signals on the same day move together (one market shock hits all of them), so resampling
-    rows would overstate the precision; resampling days keeps that dependence.
+
+def day_index(dates=None, n: int | None = None) -> np.ndarray:
+    """Trading-day position of each row (weekdays since the first date). With no dates, rows are taken as consecutive
+    days in the order given."""
+    if dates is None:
+        return np.arange(int(n or 0))
+    d = np.asarray(pd.to_datetime(np.asarray(dates)).values.astype("datetime64[D]"))
+    bad = np.isnat(d)
+    if len(d) == 0 or bad.all():
+        return np.arange(len(d))
+    # weekend dates (should not occur) are rolled forward so busday_count stays defined
+    dd = np.busday_offset(d[~bad], 0, roll="forward")
+    out = np.empty(len(d), int)
+    out[~bad] = np.busday_count(dd.min(), dd)
+    out[bad] = out[~bad].max()                          # undated rows: lumped with the last day (no extra precision)
+    return out
+
+
+def _blocks(day: np.ndarray, block: int | None) -> tuple[np.ndarray, int, int]:
+    """Days re-based to 0..D-1, D, and the block length actually used (shortened when the span is too short)."""
+    day = np.asarray(day, int)
+    day = day - day.min()
+    D = int(day.max()) + 1
+    L = int(block or DEFAULT_BLOCK)
+    L = max(1, min(L, D // 2)) if D >= 2 else 1
+    return day, D, L
+
+
+def block_day_weights(day: np.ndarray, block: int | None, n_boot: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Moving-block bootstrap as weights: returns (w, day0) where ``w[b, d]`` is how often trading day ``d`` was drawn
+    in resample ``b`` (circular blocks of ``block`` consecutive days) and ``day0`` is each row's re-based day, so a
+    row's weight is ``w[b, day0]``. Seeded, so the result is deterministic."""
+    day, D, L = _blocks(day, block)
+    k = -(-D // L)                                      # blocks per resample, covering the span once
+    rng = np.random.default_rng(seed)
+    starts = rng.integers(0, D, size=(n_boot, k))
+    # day weights via a difference array on the circle: +1 at the start, -1 just past the end (wrapped)
+    diff = np.zeros((n_boot, D + 1))
+    rows = np.repeat(np.arange(n_boot), k)
+    s, e = starts.ravel(), starts.ravel() + L
+    np.add.at(diff, (rows, s), 1)
+    np.add.at(diff, (rows, np.minimum(e, D)), -1)
+    wrap = e > D
+    np.add.at(diff, (rows[wrap], np.zeros(int(wrap.sum()), int)), 1)
+    np.add.at(diff, (rows[wrap], e[wrap] - D), -1)
+    return np.cumsum(diff[:, :D], axis=1), day
+
+
+def block_boot_means(x: np.ndarray, day: np.ndarray, block: int | None = None, n_boot: int = 1000,
+                     seed: int = 0) -> np.ndarray:
+    """Bootstrap distribution of the mean of ``x`` under the moving-block bootstrap over trading days."""
+    x = np.asarray(x, float)
+    day, D, L = _blocks(day, block)
+    S = np.bincount(day, weights=x, minlength=D)
+    C = np.bincount(day, minlength=D).astype(float)
+    k = -(-D // L)
+    # block sums of each circular block start, from cumulative sums of the doubled series
+    cs = np.r_[0.0, np.cumsum(np.r_[S, S])]
+    cc = np.r_[0.0, np.cumsum(np.r_[C, C])]
+    st = np.arange(D)
+    bs, bc = cs[st + L] - cs[st], cc[st + L] - cc[st]
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, D, size=(n_boot, k))
+    num, den = bs[idx].sum(1), bc[idx].sum(1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(den > 0, num / np.where(den > 0, den, 1), np.nan)
+
+
+def mean_ci(x: np.ndarray, dates: np.ndarray, n_boot: int = 1000, seed: int = 0, block: int | None = None) -> tuple:
+    """Mean with a 95% bootstrap interval that resamples blocks of ``block`` consecutive trading days
+    (default: the label horizon).
+
+    Signals on the same day move together (one market shock hits all of them), and signals on nearby days share most
+    of their outcome window, so resampling rows (or single days) would overstate the precision.
     """
     x = np.asarray(x, float)
     if len(x) == 0:
@@ -79,15 +155,12 @@ def mean_ci(x: np.ndarray, dates: np.ndarray, n_boot: int = 1000, seed: int = 0)
     m = float(x.mean())
     if len(x) < 2:
         return (m, None, None)
-    g = pd.DataFrame({"d": dates, "x": x}).groupby("d")["x"].agg(["sum", "count"])
-    s, c = g["sum"].to_numpy(), g["count"].to_numpy()
-    if len(g) < 2:  # one day only: fall back to a t interval on rows
+    day = day_index(dates, len(x))
+    if len(np.unique(day)) < 2:  # one day only: fall back to a t interval on rows
         se = x.std(ddof=1) / math.sqrt(len(x))
         return (m, m - 1.96 * se, m + 1.96 * se)
-    rng = np.random.default_rng(seed)
-    idx = rng.integers(0, len(g), size=(n_boot, len(g)))
-    bm = s[idx].sum(1) / c[idx].sum(1)
-    lo, hi = np.quantile(bm, [0.025, 0.975])
+    bm = block_boot_means(x, day, block, n_boot, seed)
+    lo, hi = np.nanquantile(bm, [0.025, 0.975])
     return (m, float(lo), float(hi))
 
 
@@ -185,7 +258,8 @@ def score_window(sub: pd.DataFrame, min_signals: int = MIN_SIGNALS) -> dict:
         s = sub[sub["level"] == lv]
         n = int(len(s))
         k = int(s["label"].sum())
-        lo, hi = wilson(k, n)
+        # hit rate: same block bootstrap as avg R (Wilson would treat overlapping rows as independent)
+        _, lo, hi = mean_ci(s["label"].to_numpy(float), s["date"].to_numpy())
         m, rlo, rhi = mean_ci(s["r_mult"].to_numpy(), s["date"].to_numpy())
         d = {"n": n, "hit_rate": _r(k / n if n else None), "hit_ci95": [_r(lo), _r(hi)],
              "avg_r": _r(m), "avg_r_ci95": [_r(rlo), _r(rhi)],
@@ -202,7 +276,7 @@ def score_window(sub: pd.DataFrame, min_signals: int = MIN_SIGNALS) -> dict:
         beat_cand = cr is None or h["avg_r"] > cr
         out["high_beats_baseline"] = bool(beat_all)
         out["high_beats_candidates"] = bool(beat_cand)
-        # "clearly" = the day-bootstrap interval sits above the all-stock baseline
+        # "clearly" = the block-bootstrap interval sits above the all-stock baseline
         clear = h["avg_r_ci95"][0] is not None and h["avg_r_ci95"][0] > out["baseline_all"]["avg_r"]
         if beat_all and clear:
             out["verdict"] = "HIGH clearly beat baseline"
@@ -236,8 +310,9 @@ def stress_report(oos: pd.DataFrame, cutoff=RESEARCH_END, min_signals: int = MIN
                         "end": str(ds[-1].date()) if ds else None, "description": desc,
                         "in_data": bool(len(sub)), **score_window(sub, min_signals)})
     return {"info": {**info, "min_signals": min_signals,
-                     "r_interval": "95% bootstrap resampling whole days (1000 draws, seed 0)",
-                     "hit_interval": "Wilson 95%",
+                     "r_interval": f"95% bootstrap resampling blocks of {DEFAULT_BLOCK} consecutive trading days "
+                                   "(1000 draws, seed 0)",
+                     "hit_interval": f"95% bootstrap resampling blocks of {DEFAULT_BLOCK} consecutive trading days",
                      "calib_gap": "mean prob minus mean label; positive = over-confident",
                      "notes": notes},
             "windows": windows}

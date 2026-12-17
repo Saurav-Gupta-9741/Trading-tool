@@ -32,19 +32,26 @@ log = logging.getLogger(__name__)
 VOTING = ["paths", "lookalike", "llm_judge", "smart_money", "cross_market"]
 
 
+OUTCOMES = ("label", "r_mult", "ret_net", "fwd_ret")
+
+
 def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max_gap: float,
                      atr_window: int = 0, revert_days: int | None = None, revert_share: float | None = None,
                      min_volume_mult: float | None = None) -> pd.DataFrame:
-    """Blank the outcome of any trade whose 20-day window crosses a bad print: an overnight jump larger than
-    ``max_gap`` (log) that no corporate action explains (prices arrive already adjusted for known splits/bonuses, so
-    those jumps are gone) AND that looks like bad data rather than a real move.
+    """Flag every trade whose 20-day window crosses a bad print: an overnight jump larger than ``max_gap`` (log) that
+    no corporate action explains (prices arrive already adjusted for known splits/bonuses, so those jumps are gone)
+    AND that looks like bad data rather than a real move. Outcomes are NOT blanked here; the result carries
+    ``bad_window`` (bool) and ``bad_known`` (the first date on which that verdict could be known, NaT if not bad).
 
     A jump is a bad print if, within ``revert_days`` closes (gap day included), the price comes back at least
     ``revert_share`` of the way to the pre-gap close, or if neither the volume nor the traded value on the gap day or
     the day after reaches ``min_volume_mult`` x its 20-day median before the gap (no reaction; a missed split moves
     volume but not traded value, so both must rise). A jump that holds on heavy trading, e.g. a stock falling 40% on
-    fraud news and staying down, is a real move and its trades are scored. Looking a few days past the jump is fine
-    here because this only cleans historical prints: it removes outcomes, it adds no feature to any decision row.
+    fraud news and staying down, is a real move and its trades are scored.
+
+    The verdict looks a few days past the jump, i.e. past the decision date of the flagged rows. So it may only
+    remove PAST rows from what a model learns (training and calibration rows whose ``bad_known`` is before the fold's
+    test start); out-of-sample rows keep their raw outcomes and stay in the candidate set, as they would live.
     """
     revert_days = Settings.gap_revert_days if revert_days is None else revert_days
     revert_share = Settings.gap_revert_share if revert_share is None else revert_share
@@ -65,7 +72,9 @@ def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max
         react = np.fmax(react.to_numpy(), react.groupby(p["symbol"]).shift(-1).to_numpy())   # gap day or next
     sym = p["symbol"].to_numpy()
     close = p["close"].to_numpy(float)
+    day = (p["date"].to_numpy("datetime64[D]").astype("int64")).astype(float)    # days since epoch
     gap = np.zeros(len(p), bool)
+    known = np.full(len(p), np.inf)            # day on which a bad jump's verdict is final (last day it looks at)
     for j in np.flatnonzero(big):
         g, prev = jump.iat[j], pc.iat[j]
         k = j
@@ -75,21 +84,27 @@ def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max
         reverted = bool((kept <= 1 - revert_share).any())
         quiet = not has_vol or not (react[j] >= min_volume_mult)     # no volume data / NaN baseline: unconfirmed
         gap[j] = reverted or quiet
-    gap = pd.Series(gap, dtype=float)
-    # a row's trade spans days t+1..t+horizon: look forward over that window
-    fwd = (gap[::-1].groupby(p["symbol"][::-1]).rolling(horizon, min_periods=1).max()
+        if gap[j]:
+            last = k
+            if has_vol and k == j and j + 1 < len(p) and sym[j + 1] == sym[j]:
+                last = j + 1                                # the volume test also reads the next day
+            known[j] = day[last]
+    s_known = pd.Series(np.where(gap, known, np.inf))
+    grp = p["symbol"]
+    # a row's trade spans days t+1..t+horizon: look forward over that window (earliest verdict among its bad jumps)
+    fwd = (s_known[::-1].groupby(grp[::-1]).rolling(horizon, min_periods=1).min()
            .reset_index(level=0, drop=True).sort_index())
-    bad = fwd.groupby(p["symbol"]).shift(-1).fillna(0).astype(bool)
+    when = fwd.groupby(grp).shift(-1).fillna(np.inf).to_numpy()
     if atr_window:
         # a jump inside the ATR window behind a decision makes its stop and target the wrong size: skip those too
-        back = gap.groupby(p["symbol"]).rolling(atr_window, min_periods=1).max().reset_index(level=0, drop=True)
-        bad = bad | back.sort_index().astype(bool)
-    keyed = pd.Series(bad.to_numpy(), index=pd.MultiIndex.from_frame(p[["symbol", "date"]]))
-    m = keyed.reindex(pd.MultiIndex.from_frame(labs[["symbol", "date"]])).fillna(False).to_numpy(bool)
+        back = s_known.groupby(grp).rolling(atr_window, min_periods=1).min().reset_index(level=0, drop=True)
+        when = np.minimum(when, back.sort_index().fillna(np.inf).to_numpy())   # rolling turns inf into NaN
+    idx = pd.MultiIndex.from_frame(p[["symbol", "date"]])
+    when = pd.Series(when, index=idx).reindex(pd.MultiIndex.from_frame(labs[["symbol", "date"]])).to_numpy()
+    bad = np.isfinite(when)
     out = labs.copy()
-    for c in ("label", "r_mult", "ret_net", "fwd_ret"):
-        if c in out:
-            out.loc[m, c] = np.nan
+    out["bad_window"] = bad
+    out["bad_known"] = pd.to_datetime(np.where(bad, when, np.nan), unit="D")
     return out
 
 
@@ -102,6 +117,12 @@ def build_panel(data: dict, s: Settings) -> pd.DataFrame:
                        lock_aware=s.label_lock_aware, lock_frac=getattr(s, "lock_range_frac", None))
     labs = drop_bad_windows(prices, labs, s.horizon, s.max_overnight_gap, s.atr_window, s.gap_revert_days,
                             s.gap_revert_share, s.gap_min_volume_mult)
+    # `label` etc. are blanked over bad windows (what a model may learn from); the `*_raw` copies are what an
+    # out-of-sample row is scored on, since the bad-print verdict looks a few days past the decision
+    for c in OUTCOMES:
+        if c in labs:
+            labs[f"{c}_raw"] = labs[c]
+            labs.loc[labs["bad_window"].to_numpy(bool), c] = np.nan
     uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history)
     df = feats.merge(labs, on=["symbol", "date"], how="left").merge(uni, on=["symbol", "date"], how="left")
     df["in_universe"] = df["in_universe"].fillna(False).astype(bool)
@@ -176,9 +197,11 @@ def measure_skill(past_all, cal, cal_prob, test_start, tdays, s: Settings):
         p = past_all[past_all["candidate"].astype(bool)]
         p = p[p["date"] >= tdays[max(0, tdays.searchsorted(test_start) - s.tune_lookback_days)]]
         if len(p) >= s.skill_min_n:
-            return ranking_skill(p["prob_raw"].to_numpy(float), p["label"].to_numpy(float), "past_oos", s.skill_min_n, s.skill_z)
+            return ranking_skill(p["prob_raw"].to_numpy(float), p["label"].to_numpy(float), "past_oos", s.skill_min_n, s.skill_z,
+                                 dates=p["date"].to_numpy(), block=s.horizon)
     m = cal["candidate"].to_numpy(bool) if "candidate" in cal else np.ones(len(cal), bool)
-    return ranking_skill(np.asarray(cal_prob, float)[m], cal["label"].to_numpy(float)[m], "calibration", s.skill_min_n, s.skill_z)
+    return ranking_skill(np.asarray(cal_prob, float)[m], cal["label"].to_numpy(float)[m], "calibration", s.skill_min_n, s.skill_z,
+                        dates=cal["date"].to_numpy()[m] if "date" in cal else None, block=s.horizon)
 
 
 def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: int | None = None,
@@ -186,8 +209,16 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
     t0 = time.time()
     df = panel if panel is not None else build_panel(data, s)
     h_start = holdout_start(df["date"], s.holdout_months)
-    df = df[df["in_universe"] & df["label"].notna() & df["atr"].notna()].copy()
+    # out-of-sample rows are kept and scored on their raw outcomes: whether a window holds a bad print is judged
+    # from prices after the decision, so it may only drop past (training / calibration) rows, per fold, below
+    lab = df["label_raw"] if "label_raw" in df else df["label"]
+    df = df[df["in_universe"] & lab.notna() & df["atr"].notna()].copy()
+    for c in OUTCOMES:
+        if f"{c}_raw" in df:
+            df[c] = df.pop(f"{c}_raw")
     df = df[research_mask(df, h_start)].reset_index(drop=True)
+    bad_known = (df["bad_known"].to_numpy("datetime64[ns]") if "bad_known" in df
+                 else np.full(len(df), np.datetime64("NaT"), "datetime64[ns]"))
     assert_no_holdout(df, h_start, "after research filter")
     tdays = pd.DatetimeIndex(sorted(data["prices"]["date"].unique()))
     tdays = tdays[tdays < h_start]
@@ -204,10 +235,12 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
     history: list[pd.DataFrame] = []   # out-of-sample rows of earlier folds, for learning the signal rules
     X_cols = feature_cols(FEATURES, df, s)
     for f in folds:
-        train, test = df.loc[f.train_idx], df.loc[f.test_idx].copy()
+        # past rows whose window crosses a bad print known as such before this fold's test block: not learned from
+        train_idx = f.train_idx[~(bad_known[f.train_idx] < np.datetime64(f.test_start, "ns"))]
+        train, test = df.loc[train_idx], df.loc[f.test_idx].copy()
         assert_no_holdout(train, h_start, f"fold {f.k} train")
         assert_no_holdout(test, h_start, f"fold {f.k} test")
-        fit_idx, cal_idx = inner_split(df, f.train_idx, 12, s.embargo_days, tdays)
+        fit_idx, cal_idx = inner_split(df, train_idx, 12, s.embargo_days, tdays)
         fit, cal = df.loc[fit_idx], df.loc[cal_idx].copy()
         base = float(train["label"].mean())
         m_a = lgbm.fit(fit[X_cols], train_target(fit, s), s.seed)

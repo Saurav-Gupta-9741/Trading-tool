@@ -70,13 +70,23 @@ def read_folder(folder: Path, start: str | None = None, workers: int = 4) -> tup
 
 
 def liquid_symbols(raw: pd.DataFrame, top: int = 250, min_days: int = 60) -> set[str]:
-    """Symbols that ranked in the top `top` by daily traded value on at least `min_days` days at any time. Keeping a
-    stock's whole history (not only its liquid days) avoids holes in its series; the point-in-time universe later
-    decides on which days it is eligible, so this pre-filter adds no look-ahead to the backtest."""
-    tv = raw["close"].astype("float64") * raw["volume"].astype("float64")
-    rank = tv.groupby(raw["date"]).rank(ascending=False, method="first")
-    cnt = (rank <= top).groupby(raw["symbol"], observed=True).sum()
-    keep = {x for x in cnt[cnt >= min_days].index.astype(str) if not NOT_STOCKS.search(x)}
+    """Symbols that ranked in the top `top` by daily traded value on at least one day on which they already had
+    `min_days` rows of history (`min_days` is a history requirement, not a count of liquid days).
+
+    The test for each day uses only that day's traded values and the stock's rows up to that day, so a stock is kept
+    or dropped for what it looked like at the time, never for what happened to it later: a short-lived name that was
+    briefly very liquid and then collapsed or was delisted stays in the pool. Keeping a stock's whole history (not
+    only its liquid days) avoids holes in its series; the point-in-time universe then decides on which days it is
+    eligible. A dropped name failed the test on every day, so on any date it had also failed it on every day up to
+    then: dropping it uses no later information. With `top` comfortably above the universe size and `min_days` no
+    longer than the universe's own history requirement, such a name is in practice never a point-in-time pick."""
+    r = raw[["symbol", "date"]].copy()
+    r["tv"] = raw["close"].astype("float64") * raw["volume"].astype("float64")
+    rank = r["tv"].groupby(r["date"]).rank(ascending=False, method="first")
+    age = r.sort_values("date").groupby("symbol", observed=True).cumcount().reindex(r.index) + 1
+    hit = (rank <= top) & (age >= min_days)
+    ever = hit.groupby(r["symbol"], observed=True).any()
+    keep = {x for x in ever[ever].index.astype(str) if not NOT_STOCKS.search(x)}
     return keep | {INDEX_SYMBOL}
 
 

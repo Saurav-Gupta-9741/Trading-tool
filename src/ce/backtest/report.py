@@ -9,6 +9,7 @@ import pandas as pd
 
 from ce.backtest.portfolio import cagr, max_drawdown, simulate
 from ce.backtest.ranked import simulate_ranked
+from ce.backtest.stress import block_boot_means, day_index
 from ce.config import DISCLAIMER
 from ce.confidence.conformal import reliability
 from ce.confidence.scoring import wilson_lower
@@ -21,26 +22,34 @@ def _auc(p, y):
     return float(roc_auc_score(y[ok], p[ok])) if ok.sum() > 50 and len(np.unique(y[ok])) == 2 else float("nan")
 
 
-def boot_ci(x: np.ndarray, n: int = 2000, seed: int = 0) -> tuple[float, float]:
-    x = x[np.isfinite(x)]
-    if len(x) < 5:
+def boot_ci(x: np.ndarray, n: int = 2000, seed: int = 0, dates=None, block: int | None = None) -> tuple[float, float]:
+    """95% interval for the mean of ``x`` by a moving-block bootstrap over blocks of ``block`` consecutive trading days
+    (default: the label horizon), so overlapping outcome windows are not counted as independent trades.
+
+    ``dates`` gives each row's decision date; without it the rows are taken as consecutive days in the order given.
+    """
+    x = np.asarray(x, float)
+    ok = np.isfinite(x)
+    if ok.sum() < 5:
         return float("nan"), float("nan")
-    rng = np.random.default_rng(seed)
-    m = rng.choice(x, size=(n, len(x))).mean(1)
-    return float(np.quantile(m, 0.025)), float(np.quantile(m, 0.975))
+    day = day_index(None if dates is None else np.asarray(dates)[ok], int(ok.sum()))
+    m = block_boot_means(x[ok], day, block, n, seed)
+    return float(np.nanquantile(m, 0.025)), float(np.nanquantile(m, 0.975))
 
 
-def trade_stats(rows: pd.DataFrame, cost_base: float, costs=(0.003, 0.004, 0.005)) -> dict:
+def trade_stats(rows: pd.DataFrame, cost_base: float, costs=(0.003, 0.004, 0.005), block: int | None = None) -> dict:
     n = len(rows)
     if n == 0:
         return {"n": 0}
     y, r = rows["label"].to_numpy(float), rows["r_mult"].to_numpy(float)
     ret = rows["ret_net"].to_numpy(float)
     gross = ret + cost_base
-    k = y.sum()
-    lo = wilson_lower(k, n, 1.96)
-    hi = 1 - wilson_lower(n - k, n, 1.96)
-    rlo, rhi = boot_ci(r)
+    dates = rows["date"].to_numpy() if "date" in rows else None
+    lo, hi = boot_ci(y, dates=dates, block=block)
+    if not np.isfinite(lo):                     # too few rows to bootstrap: Wilson on rows (still too narrow if they overlap)
+        k = y.sum()
+        lo, hi = wilson_lower(k, n, 1.96), 1 - wilson_lower(n - k, n, 1.96)
+    rlo, rhi = boot_ci(r, dates=dates, block=block)
     return {"n": n, "hit_rate": float(y.mean()), "hit_ci": [lo, hi], "avg_R": float(np.nanmean(r)), "avg_R_ci": [rlo, rhi],
             "avg_ret_net": float(np.nanmean(ret)), "avg_hold_days": float(rows["hold_days"].mean()),
             "avg_ret_by_cost": {f"{c:.1%}": float(np.nanmean(gross - c)) for c in costs}}
@@ -60,8 +69,9 @@ def build_report(res, data: dict, s, title: str, source_note: str) -> dict:
     cand = o[o["candidate"]]
     rep["candidates"] = {"n": len(cand), "auc_stacked": _auc(cand["prob"].to_numpy(), cand["label"].to_numpy(float)),
                          "auc_primary": _auc(cand["p_primary"].to_numpy(), cand["label"].to_numpy(float))}
-    rep["levels"] = {lv: trade_stats(o[o["level"] == lv], s.cost_round_trip) for lv in ("HIGH", "LOW", "NO TRADE")}
-    rep["levels"]["HIGH+LOW"] = trade_stats(o[o["level"].isin(["HIGH", "LOW"])], s.cost_round_trip)
+    rep["levels"] = {lv: trade_stats(o[o["level"] == lv], s.cost_round_trip, block=s.horizon) for lv in ("HIGH", "LOW", "NO TRADE")}
+    rep["levels"]["HIGH+LOW"] = trade_stats(o[o["level"].isin(["HIGH", "LOW"])], s.cost_round_trip,
+                                              block=s.horizon)
     tab, ece = reliability(cand["prob"].to_numpy(), cand["label"].to_numpy(float))
     rep["calibration"] = {"ece_pp": ece, "table": tab.round(4).to_dict("records")}
     tab_all, ece_all = reliability(o["prob"].to_numpy(), y)

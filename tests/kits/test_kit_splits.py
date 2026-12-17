@@ -25,6 +25,7 @@ def _labels(m, sym):
     f = build_features(p, m["index"], atr_window=S.atr_window)
     lab = label_panel(p, f, S.horizon, S.target_atr, S.stop_atr, S.cost_round_trip)
     lab = drop_bad_windows(p, lab, S.horizon, S.max_overnight_gap)
+    lab.loc[lab["bad_window"].astype(bool), [c for c in ("label", "r_mult", "ret_net", "fwd_ret") if c in lab]] = np.nan  # training-side blanking, as build_panel does
     return lab.merge(f[["symbol", "date", "atr_pct", "volume_z"]], on=["symbol", "date"]).set_index("date")
 
 
