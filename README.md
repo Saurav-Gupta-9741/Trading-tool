@@ -58,7 +58,7 @@ India walk-forward on the corrected prices, same years (Jun 2015 to Nov 2025) an
 | | HIGH signals | HIGH hit rate | Average per HIGH | Odds error | Signal portfolio a year | Top-10 ranked a year (worst fall) |
 |---|---|---|---|---|---|---|
 | Before the fix | 3,600 | 36.1% (31.5-40.6) | -0.11R | 3.0 pts | -3.5% | 11.5% (-47%) |
-| After the fix | 5,516 | 37.1% (33.1-41.3) | -0.06R | 2.3 pts | -4.0% | 8.2% (-43%) |
+| After the fix | 5,516 | 37.1% (33.1-41.3) | -0.06R | 2.3 pts | -4.0% | 8.1% (-43%) |
 
 Same years, corrected data: Nifty 50 12.8% a year (worst fall -36%), a simple 12-1 month momentum top 10 11.3%
 (-44%), the equal-weight basket of the 100 stocks 9.7% (-55%). The odds are better calibrated and the hit rate is a
