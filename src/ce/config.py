@@ -94,6 +94,11 @@ class Settings:
     # model to rank stocks against the day's median forward return instead of on the barrier hit.
     xs_features: bool = True          # on since 17 Dec 2026: better odds error and HIGH results in India and the US
     train_target: str = "barrier"
+    # Event features (features/events.py): the stock's largest volume spike in the last event_window days and, where
+    # a results calendar exists, the reaction to and drift since its last result (within results_window days).
+    event_features: bool = False
+    event_window: int = 20
+    results_window: int = 63
     ev_filter: bool = False             # HIGH only when the predicted forward return beats cost_round_trip
     skill_min_n: int = 300              # fewest resolved rows before the measurement counts at all
     skill_z: float = 1.645              # one-sided 95% lower bound

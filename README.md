@@ -44,6 +44,32 @@ The original build plan was reviewed first; the changes and the reasons are in [
    drops a check whose live hit rate is credibly 5+ points below its backtest (and restores it if it recovers), and a
    post-mortem on every wrong HIGH signal. All of it is logged in the ledger.
 
+## Latest round (17 Dec 2026): tricky-case kits, event features
+
+- 37 more tricky-case tests (trading halts, unusual corporate actions, market closures, new listings, a stock going
+  to near zero, messy raw input, a market-wide gap day). They found 5 bugs; 4 are fixed (duplicate dates in mixed
+  formats, a corporate action listed twice, the exit half of the cost charged on the entry price, and the bad-print
+  rule treating a missed split as a real move). The fifth, an unrecorded 2:1 bonus on the same day as a real crash,
+  can't be told apart from a 75% crash with the data alone and stays a known limit.
+- New optional features (`event_features`, off by default): the stock's biggest volume spike in the last 20 days
+  (size, return that day, age), and for US stocks the reaction to and drift after the last quarterly result.
+  US result dates come from SEC 8-K filings via the PyPI package `stocks-earnings-dates` (no licence stated:
+  personal research only; it covers 148 of the 500 test stocks). No free source of Indian result dates was reachable.
+
+Walk-forward, same years and costs as above, all with the fixes:
+
+| | HIGH signals | HIGH hit rate | Average per HIGH | Odds error | Signal portfolio a year | Top-10 ranked a year | Top-10 vs equal-weight basket |
+|---|---|---|---|---|---|---|---|
+| India, without | 3,600 | 36.1% (31.5-40.6) | -0.11R | 3.0 pts | -3.5% | 11.5% | +2.0% (t 0.4) |
+| India, with | 2,777 | 37.8% (32.3-43.5) | -0.04R | 3.7 pts | -2.1% | 13.2% | +3.5% (t 0.8) |
+| US, without | 5,269 | 35.8% (32.1-39.6) | -0.09R | 3.4 pts | -2.8% | 21.9% | +5.3% (t 1.0) |
+| US, with | 4,102 | 36.1% (31.7-40.0) | -0.09R | 3.3 pts | -0.2% | 19.5% | +3.3% (t 0.6) |
+
+India improves a little on most measures, but every change sits well inside the confidence ranges and the odds error
+got worse; the US is mixed. That is no real gain, and it is the second round in a row without one, so the
+improvement loop stops here and the features stay off. The tool still shows no proven edge over the index after
+costs. The locked last 12 months are untouched.
+
 ## Results on real NSE data (research only)
 
 Walk-forward, out of sample, 22 June 2015 to 4 November 2025 (the last 12 months stay locked), 0.4% cost per round
@@ -310,4 +336,5 @@ tests/kits/        tricky-case test kits on synthetic data (gaps, delistings, sp
 LightGBM MIT · scikit-learn BSD-3 · MAPIE BSD-3 · faiss MIT · DuckDB MIT · pandas BSD-3 · Streamlit Apache-2.0 ·
 Plotly MIT · yfinance Apache-2.0 · Chronos Apache-2.0 · anthropic SDK Apache-2.0 · nselib (licence not listed on
 PyPI; check before any non-personal use) · Kronos (check the repo's licence before use). Data from NSE and Yahoo is for
-personal research only.
+personal research only. The US results dates (PyPI `stocks-earnings-dates`, read as data, not imported)
+state no licence: personal research only.

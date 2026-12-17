@@ -93,7 +93,9 @@ def stock_features(g: pd.DataFrame, atr_window: int = 14) -> pd.DataFrame:
 
 def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFrame | None = None,
                    sectors: pd.DataFrame | None = None, meta: pd.DataFrame | None = None,
-                   atr_window: int = 14) -> pd.DataFrame:
+                   atr_window: int = 14, event_features: bool = False,
+                   results_calendar: pd.DataFrame | None = None, event_window: int = 20,
+                   results_window: int = 63) -> pd.DataFrame:
     parts = [stock_features(g, atr_window) for _, g in prices.groupby("symbol", sort=False)]
     f = pd.concat(parts, ignore_index=True)
     m = market_features(index, macro)
@@ -116,4 +118,7 @@ def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFram
     f["xs_rank_60"] = f.groupby("date")["ret_60"].rank(pct=True)
     from ce.features.relative import add_relative
     f = add_relative(f)
+    if event_features:
+        from ce.features.events import add_event_features
+        f = add_event_features(f, results_calendar, event_window, results_window)
     return f.sort_values(["symbol", "date"]).reset_index(drop=True)

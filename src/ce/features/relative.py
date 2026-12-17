@@ -40,6 +40,9 @@ def feature_cols(base: list[str], df: pd.DataFrame, s) -> list[str]:
     cols = [c for c in base if c in df.columns]
     if getattr(s, "xs_features", False):
         cols += [c for c in XS_FEATURES if c in df.columns and c not in cols]
+    if getattr(s, "event_features", False):
+        from ce.features.events import EVENT_FEATURES
+        cols += [c for c in EVENT_FEATURES if c in df.columns and c not in cols and df[c].notna().any()]
     return cols
 
 

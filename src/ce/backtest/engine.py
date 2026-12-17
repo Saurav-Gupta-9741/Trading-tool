@@ -119,7 +119,10 @@ def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max
 def build_panel(data: dict, s: Settings) -> pd.DataFrame:
     prices = data["prices"]
     feats = build_features(prices, data["index"], data.get("macro"), data.get("sectors"), data.get("meta"),
-                           s.atr_window)
+                           s.atr_window, event_features=getattr(s, "event_features", False),
+                           results_calendar=data.get("results_calendar"),
+                           event_window=getattr(s, "event_window", 20),
+                           results_window=getattr(s, "results_window", 63))
     feats = add_shape(feats)
     labs = label_panel(prices, feats, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip,
                        lock_aware=s.label_lock_aware, lock_frac=getattr(s, "lock_range_frac", None))
