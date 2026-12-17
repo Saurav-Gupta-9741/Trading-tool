@@ -56,8 +56,11 @@ Benchmark: the Nifty 50 ETF (NIFTYBEES), +12.7% a year, worst fall -36%.
 | v5 + rolling recalibration | 5,127 | 36.8% | -0.07R | 4.1 pts | -7.7% | -64% |
 | v6 + smooth odds | 3,614 | 40.7% (39.1-42.3) | +0.04R (-0.01 to +0.09) | 3.4 pts | -3.3% | -46% |
 | v7 + learned checks (off) | 2,153 | 33.0% | -0.19R | 3.8 pts | -4.9% | -47% |
-| **v8 + data fixes (current default)** | **4,196** | **36.5%** (35.1-38.0) | **-0.07R** (-0.12 to -0.03) | **3.7 pts** | **-6.9%** | **-55%** |
+| v8 + data fixes | 4,196 | 36.5% | -0.07R | 3.7 pts | -6.9% | -55% |
 | v9 = v8 + skill gate | 1,126 | 39.3% (36.4-42.1) | -0.02R (-0.11 to +0.07) | 3.7 pts | -2.7% | -27% |
+
+The ranges in this table and the earlier round below were computed before the audit fixes and are 2-4 times too
+narrow; the current numbers are under "Latest" below.
 
 v8 looks worse than v6 mainly because it is more honest: real crashes and delisted stocks are now scored instead of
 quietly dropped. The skill gate (v9) cuts the number of trades by about three quarters and halves the worst fall, but
@@ -75,7 +78,46 @@ were chosen after looking at 2015-2025, so even the small improvement is not pro
 
 Full reports: `reports/compare/*.json`.
 
-### Round of 17 December 2026: ideas from the research on short-term signals
+### Latest: audit, bug fixes and honest re-run (17 December 2026)
+
+**Current numbers (v10).** An independent audit of the code found five problems that made results look better than
+they were. All five are fixed, with a test each under `tests/audit/`:
+
+1. Confidence ranges treated overlapping 20-day trades as independent, so they were 2-4 times too narrow.
+2. The paper portfolio sized trades at the open using that day's closing prices.
+3. Rows next to suspected bad prices were judged using prices from the following days, and left out of the test.
+4. The Indian stock pool kept only stocks that stayed liquid for 120 days over the whole file, which removed many
+   short-lived stocks that later collapsed (pool now 1,961 stocks instead of 507; each day's top 100 is still picked
+   from that day's data only).
+5. The ranked portfolio could sell a halted stock at its last price.
+
+Re-run on 2015-2025 with the fixes (last 12 months still locked):
+
+| Market | HIGH signals | HIGH hit rate | Average result per HIGH | Odds error | Signal portfolio a year | Ranked top-10 a year | Benchmark a year |
+|---|---|---|---|---|---|---|---|
+| India (v10) | 3,611 | 36.1% (31.5-40.6) | -0.11R (-0.24 to +0.03) | 3.0 pts | -3.7% | 11.5%, worst fall -47% | Nifty 12.8%, worst fall -36% |
+| US, survivors only | 5,209 | 35.9% (31.9-39.8) | -0.08R (-0.22 to +0.05) | 3.7 pts | -3.8% | 21.1% | index 11.4%, same-stock basket 17.2% |
+
+With the market's own move taken out (beta sized from past days only), the India ranked portfolio makes **-3.4% a
+year** (t -0.7). Against an equal-weight basket of the same stocks it makes +2.0% a year (t 0.4). The model still ranks
+Indian stocks slightly better than chance (daily rank correlation about 0.05, top fifth minus bottom fifth about 1.9%
+per 20 days before costs), but most of that gap is in avoiding the worst stocks, which a buy-only portfolio cannot use.
+
+**Tried after the fixes, all no better** (India ranked portfolio, a year): plain top 10: 11.5%; top 20: 12.3%; top 30:
+11.6%; everything but the bottom fifth: 10.6%; ranked by expected move per unit of risk: lower; lowest-risk stocks:
+lower; cash while the Nifty is below its 200-day average: 5.4% (smaller worst fall, -37%, but much less return).
+None beats the Nifty's 12.8% or its risk-adjusted return (Sharpe about 0.9 against 0.6-0.7).
+
+**Overfitting check.** Across about 14 versions tried on the same years, the best one's chance of having real skill
+after allowing for that many tries (deflated Sharpe ratio, `ce.backtest.overfit`) is **0.16**. The usual bar is 0.95.
+
+**Where this leaves it.** Two rounds in a row (bug fixes plus three portfolio ideas, then three more portfolio ideas)
+brought no real gain, so this round stopped there. The odds are honest to within about 3 points, and the success gate
+still **fails**: no version beats the Nifty after costs, risk-adjusted or not. Do not put money behind it. The next
+step that could change this is new information the model does not have (for example quarterly results surprises,
+which need a licensed data source), not more tuning on the same prices.
+
+### Earlier round of 17 December 2026 (before the bug fixes): ideas from the research on short-term signals
 
 Five ideas from published work were tried, each walk-forward on 2015-2025 (holdout still locked):
 

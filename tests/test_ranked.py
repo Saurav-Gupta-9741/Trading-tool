@@ -118,3 +118,22 @@ def test_risk_split_separates_beta_from_alpha():
     eq = pd.Series(100 * np.cumprod(1 + 1.5 * m + rng.normal(0, 0.002, len(idx))), idx)
     out = risk_split(eq, bench)
     assert abs(out["beta"] - 1.5) < 0.05 and abs(out["alpha_t"]) < 3
+
+
+def test_regime_filter_holds_cash_when_index_is_below_its_average():
+    import numpy as np
+    import pandas as pd
+    from dataclasses import replace
+    from ce.backtest.ranked import simulate_ranked
+    from ce.config import SETTINGS
+    days = pd.bdate_range("2020-01-01", periods=120)
+    syms = [f"S{i}" for i in range(12)]
+    prices = pd.DataFrame([{"date": d, "symbol": s, "open": 100.0 * (0.99 ** k), "close": 100.0 * (0.99 ** k)}
+                           for k, d in enumerate(days) for s in syms])
+    oos = pd.DataFrame([{"date": d, "symbol": s, "fwd_mid": i * 0.01, "idx_above_ma200": 0.0}
+                        for d in days for i, s in enumerate(syms)])
+    s = replace(SETTINGS, capital=1000.0)
+    eq_off, tr_off, st_off = simulate_ranked(oos, prices, s, regime=True)
+    eq_on, _, _ = simulate_ranked(oos, prices, s, regime=False)
+    assert st_off["risk_off_rebalances"] == st_off["n_rebalances"] and len(tr_off) == 0
+    assert eq_off.iloc[-1] == 1000.0 and eq_on.iloc[-1] < 1000.0

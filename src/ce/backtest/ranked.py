@@ -99,9 +99,12 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
 
 def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fwd_mid", n: int | None = None,
                     every: int | None = None, buffer: float | None = None, cost: float | None = None,
-                    index: pd.Series | pd.DataFrame | None = None) -> tuple[pd.Series, pd.DataFrame, dict]:
+                    index: pd.Series | pd.DataFrame | None = None, regime: bool | None = None
+                    ) -> tuple[pd.Series, pd.DataFrame, dict]:
     """Top-n by ``score``, rebalanced every ``every`` trading days with a hold buffer. Returns (daily equity starting
-    at s.capital, trades, stats). ``index``: optional benchmark closes (Series by date, or frame with date/close)."""
+    at s.capital, trades, stats). ``index``: optional benchmark closes (Series by date, or frame with date/close).
+    ``regime`` (setting ``rank_regime``): at a rebalance where the oos rows say the index closed below its 200-day
+    average (column idx_above_ma200, known at that close), hold cash instead of stocks until the next rebalance."""
     n = int(n if n is not None else getattr(s, "rank_n", 10))
     every = int(every if every is not None else getattr(s, "rank_every", 20))
     buffer = float(buffer if buffer is not None else getattr(s, "rank_buffer", 2.0))
@@ -110,6 +113,11 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     keep_k = max(n, int(math.floor(buffer * n + 1e-9)))
     empty = (pd.Series(dtype=float, name="equity"), pd.DataFrame(), {"n_rebalances": 0})
 
+    regime = bool(regime if regime is not None else getattr(s, "rank_regime", False))
+    risk_off: set = set()
+    if regime and "idx_above_ma200" in oos:
+        rg = oos.assign(date=pd.to_datetime(oos["date"])).groupby("date")["idx_above_ma200"].first()
+        risk_off = set(rg.index[rg.fillna(1).astype(float) < 0.5])
     o = oos[["date", "symbol", score]].dropna()
     if o.empty or prices.empty:
         return empty
@@ -146,6 +154,9 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
         return [col[sy] for sy in ranks.get(d, []) if sy in col and np.isfinite(O[e, col[sy]]) and O[e, col[sy]] > 0]
 
     def top_plan(d):
+        if d in risk_off:
+            return lambda held: []
+
         def f(held):
             el = eligible(d)
             keep = [j for j in el[:keep_k] if j in held][:n]
@@ -166,7 +177,8 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
           "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()), **_stats(eq, capital),
           "n_rebalances": len(dec), "avg_turnover": float(np.mean(turns[1:])) if len(turns) > 1 else None,
           "avg_names_replaced": float(np.mean(repl[1:])) if len(repl) > 1 else None,
-          "trades": int(len(trades))}
+          "trades": int(len(trades)), "regime_filter": regime,
+          "risk_off_rebalances": int(sum(d in risk_off for d in dec))}
     u = _stats(ueq, capital)
     st["universe_eq"] = {**u, "avg_turnover": float(np.mean(uturns[1:])) if len(uturns) > 1 else None}
     st["excess_cagr_vs_universe"] = (st["cagr"] - u["cagr"]) if st["cagr"] is not None and u["cagr"] is not None else None
