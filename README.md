@@ -70,6 +70,13 @@ got worse; the US is mixed. That is no real gain, and it is the second round in 
 improvement loop stops here and the features stay off. The tool still shows no proven edge over the index after
 costs. The locked last 12 months are untouched.
 
+Round 4 (same day): three portfolio choices fixed in advance, run on the same out-of-sample rows with no retraining:
+a combined score (model odds plus predicted return), holding for 40 days instead of 20, and the combined score over
+20 stocks. None beat the current top-10 in both markets (India 10.9%, 9.1%, 10.0% a year vs 11.5%; US 23.0%, 17.3%,
+16.7% vs 21.9%). The combined score cut India's worst fall from -47% to -33% but earned less than the basket, so
+nothing changed. Three rounds in a row without a real gain: further gains likely need new information (licensed
+results, fundamentals, order-book data), not more tuning of the same prices.
+
 ## Results on real NSE data (research only)
 
 Walk-forward, out of sample, 22 June 2015 to 4 November 2025 (the last 12 months stay locked), 0.4% cost per round
