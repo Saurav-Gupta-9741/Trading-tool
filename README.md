@@ -44,7 +44,28 @@ The original build plan was reviewed first; the changes and the reasons are in [
    drops a check whose live hit rate is credibly 5+ points below its backtest (and restores it if it recovers), and a
    post-mortem on every wrong HIGH signal. All of it is logged in the ledger.
 
-## Latest round (17 Dec 2026): tricky-case kits, event features
+## Data fix (17 Dec 2026): splits and bonuses left in the India prices
+
+While drawing the charts, Reliance's 1:1 bonus on 28 Oct 2024 showed up as a one-day 50% "crash". NSE's own
+previous close was not adjusted that day and volume rose only 30%, so the old volume test missed it.
+`detect_corporate_actions` now has a second test for halvings or bigger: the open lands within 2.5% of an exact
+ratio, the price was steady before and holds for 20 sessions after, and the ex-date shows no heavy selling. It
+adjusts 84 more splits and bonuses (Reliance 2024, ICICI Bank 2014, ONGC 2011 among them). A one-third fall stays
+unadjusted unless volume confirms it, because that size of fall can be a real crash (test kits cover both cases).
+
+India walk-forward on the corrected prices, same years (Jun 2015 to Nov 2025) and costs:
+
+| | HIGH signals | HIGH hit rate | Average per HIGH | Odds error | Signal portfolio a year | Top-10 ranked a year (worst fall) |
+|---|---|---|---|---|---|---|
+| Before the fix | 3,600 | 36.1% (31.5-40.6) | -0.11R | 3.0 pts | -3.5% | 11.5% (-47%) |
+| After the fix | 5,516 | 37.1% (33.1-41.3) | -0.06R | 2.3 pts | -4.0% | 8.2% (-43%) |
+
+Same years, corrected data: Nifty 50 12.8% a year (worst fall -36%), a simple 12-1 month momentum top 10 11.3%
+(-44%), the equal-weight basket of the 100 stocks 9.7% (-55%). The odds are better calibrated and the hit rate is a
+little higher, but the ranked top 10 now trails the basket by 1.6% a year and the Nifty by 4.6%, so part of the
+earlier 11.5% came from bad prices. The success gate still fails. The older tables below were made before this fix.
+
+## Earlier round (17 Dec 2026): tricky-case kits, event features
 
 - 37 more tricky-case tests (trading halts, unusual corporate actions, market closures, new listings, a stock going
   to near zero, messy raw input, a market-wide gap day). They found 5 bugs; 4 are fixed (duplicate dates in mixed

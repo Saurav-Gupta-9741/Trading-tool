@@ -10,7 +10,9 @@ PRICE_COLS = ["open", "high", "low", "close"]
 COMMON_RATIOS = np.array([1.5, 2.0, 3.0, 4.0, 5.0, 10.0])  # splits and bonuses (1:1 bonus = 2.0, 1:2 bonus = 1.5)
 
 
-def detect_corporate_actions(prices: pd.DataFrame, tol: float = 0.04) -> pd.DataFrame:
+def detect_corporate_actions(prices: pd.DataFrame, tol: float = 0.04, tight_tol: float = 0.025,
+                             max_value_jump: float = 2.0, max_day_value: float = 1.5,
+                             min_value_ratio: float = 2.0) -> pd.DataFrame:
     """Find overnight drops whose size matches a common split/bonus ratio AND whose volume jumps the same way.
 
     Used when no official corporate-action file is available. A match needs both price and lasting volume evidence
@@ -29,10 +31,28 @@ def detect_corporate_actions(prices: pd.DataFrame, tol: float = 0.04) -> pd.Data
         # (a split is public on its ex-date, so this is cleaning, not look-ahead) with the 20 days before.
         after = vol[::-1].rolling(10, min_periods=3).median()[::-1]
         vratio = (after / before).to_numpy()
+        # Second test, for share-count changes whose volume barely moved (Reliance's 1:1 bonus, Oct 2024: volume
+        # +30%, traded value -40%): the open lands within ``tight_tol`` of an exact ratio, the price then holds
+        # there for 20 sessions, and traded value shows no panic. A crash brings heavy selling (traded value up)
+        # and seldom lands on an exact ratio.
+        tv = g["close"] * vol
+        tv_ratio = (tv[::-1].rolling(10, min_periods=3).median()[::-1] / tv.rolling(20, min_periods=5).median().shift(1)).to_numpy()
+        hold = (g["close"][::-1].rolling(20, min_periods=5).median()[::-1] / g["open"]).to_numpy()
+        # The price must also have been steady before the jump (a one-day misprint is not), and the ex-date itself
+        # must show no panic selling (a crash day trades far more value than usual; a split day does not).
+        pre = (pc / g["close"].rolling(20, min_periods=5).median().shift(2)).to_numpy()
+        day_tv = (tv / tv.rolling(20, min_periods=5).median().shift(1)).to_numpy()
         for j in np.where(ratio > 1.4)[0]:
             near = COMMON_RATIOS[np.argmin(np.abs(COMMON_RATIOS - ratio[j]))]
-            if abs(ratio[j] / near - 1) < tol and near * 0.7 < vratio[j] < near * 1.7:
-                out.append({"symbol": sym, "ex_date": g["date"].iloc[j], "ratio": float(near), "kind": "detected"})
+            by_volume = abs(ratio[j] / near - 1) < tol and near * 0.7 < vratio[j] < near * 1.7
+            # Only for ratios of 2 or more: a one-third fall is a plausible crash, a one-day halving with calm
+            # trading almost never is.
+            by_value = (near >= min_value_ratio and abs(ratio[j] / near - 1) < tight_tol and 0.8 < hold[j] < 1.25
+                        and 0.25 < tv_ratio[j] < max_value_jump and 0.8 < pre[j] < 1.25
+                        and day_tv[j] < max_day_value)
+            if by_volume or by_value:
+                out.append({"symbol": sym, "ex_date": g["date"].iloc[j], "ratio": float(near),
+                            "kind": "detected" if by_volume else "detected_value"})
     return pd.DataFrame(out, columns=["symbol", "ex_date", "ratio", "kind"])
 
 
