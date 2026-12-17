@@ -67,9 +67,17 @@ def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max
         tv = p["close"] * p["volume"]
         base_v = by["volume"].transform(lambda v: v.rolling(20, min_periods=5).median().shift(1))
         base_tv = tv.groupby(p["symbol"]).transform(lambda v: v.rolling(20, min_periods=5).median().shift(1))
-        # share-count-neutral reaction: the smaller of the volume and traded-value multiples on that day
-        react = np.minimum(p["volume"] / base_v, tv / base_tv)
-        react = np.fmax(react.to_numpy(), react.groupby(p["symbol"]).shift(-1).to_numpy())   # gap day or next
+        # share-count-neutral reaction: the smaller of the volume and traded-value multiples on that day. The
+        # traded-value test only matters for a jump the size of a split or bonus (a missed share-count change moves
+        # volume but not value); after a far bigger fall value cannot rise, so there volume alone decides.
+        from ce.data.clean import COMMON_RATIOS
+        split_like = (np.abs(np.abs(jump.to_numpy())[:, None] - np.log(COMMON_RATIOS)[None, :]) < 0.05).any(1)
+        # each multiple is read on the gap day or the next; the gap day's size decides which test applies to both
+        vm = p["volume"] / base_v
+        both = pd.Series(np.minimum(vm, tv / base_tv), index=p.index)
+        vm2 = np.fmax(vm.to_numpy(), vm.groupby(p["symbol"]).shift(-1).to_numpy())
+        both2 = np.fmax(both.to_numpy(), both.groupby(p["symbol"]).shift(-1).to_numpy())
+        react = np.where(split_like, both2, vm2)
     sym = p["symbol"].to_numpy()
     close = p["close"].to_numpy(float)
     day = (p["date"].to_numpy("datetime64[D]").astype("int64")).astype(float)    # days since epoch

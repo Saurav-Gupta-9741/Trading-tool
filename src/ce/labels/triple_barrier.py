@@ -70,8 +70,9 @@ def _one(o, h, l, c, a, horizon, up_k, dn_k, cost, ended=False, lk=None, nxt=Non
                 ex, k_hit = c[n - 1], n - 1 - t
             else:
                 continue  # lock outlasts the data: unresolved
-        ret = ex / entry - 1 - cost
-        r_mult = (ex - entry - cost * entry) / (dn_k * a[t])
+        # half the round-trip cost on the money paid, half on the money received
+        ret = ex * (1 - cost / 2) / entry - 1 - cost / 2
+        r_mult = (ex * (1 - cost / 2) - entry * (1 + cost / 2)) / (dn_k * a[t])
         out[t] = (lab, k_hit, entry, ex, ret, r_mult)
     return out
 

@@ -78,8 +78,9 @@ def check_prices(df: pd.DataFrame, gap_limit: float = 0.35) -> DataCheckReport:
 
 
 def clean_prices(raw: pd.DataFrame, actions: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame, DataCheckReport]:
-    df = raw.drop_duplicates(["date", "symbol"]).copy()
-    df["date"] = pd.to_datetime(df["date"])
+    df = raw.copy()
+    df["date"] = pd.to_datetime(df["date"])           # convert first: the same day as text and as a date is one day
+    df = df.drop_duplicates(["date", "symbol"], keep="last")
     detected = detect_corporate_actions(df)
     if actions is not None and not actions.empty:
         acts = actions.copy()
@@ -90,6 +91,8 @@ def clean_prices(raw: pd.DataFrame, actions: pd.DataFrame | None = None) -> tupl
         acts = pd.concat([acts, extra], ignore_index=True)
     else:
         acts = detected
+    if acts is not None and len(acts):   # a record listed twice must not divide history twice
+        acts = acts.drop_duplicates([c for c in ("symbol", "ex_date", "ratio") if c in acts.columns])
     df = adjust_for_actions(df, acts)
     df = df.sort_values(["symbol", "date"]).reset_index(drop=True)
     return df, acts, check_prices(df)
