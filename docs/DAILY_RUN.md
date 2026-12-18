@@ -1,0 +1,104 @@
+# The daily paper-trading run
+
+What a scheduled daily run needs, in order, and what it writes. Research only. Not investment advice. Paper trading
+only: there is no broker code and no real money anywhere in this project.
+
+## One-time setup
+
+```bash
+source .venv/bin/activate                     # or: uv pip install -e ".[dev,data,app]"
+git clone https://github.com/tilak999/nse-data-bank   ~/mirrors/nse-data-bank   # India: NSE full bhavcopy, daily
+git clone https://github.com/eshaanmattoo/us_stocks   ~/mirrors/us_stocks       # US: per-stock daily CSVs
+export CE_MIRROR=~/mirrors/nse-data-bank CE_US_MIRROR=~/mirrors/us_stocks
+# optional: CE_DATA_DIR (default ./data) and CE_REPORTS_DIR (default ./reports)
+```
+
+Both mirrors are public GitHub copies with no stated licence: personal research only. This machine cannot reach
+nseindia.com, so the India mirror is the only India source here.
+
+## Commands, in order
+
+`scripts/daily.sh` runs exactly this:
+
+| # | Command | What it does | Time here (4 CPUs) |
+|---|---|---|---|
+| 1 | `git -C $CE_MIRROR pull --ff-only` | fetch the new bhavcopy files | seconds |
+| 2 | `ce download --mirror $CE_MIRROR/data` | rebuild `data/clean/nse_mirror/` from all files (splits, bonuses, renames, universe) | 1.5 min |
+| 3 | `ce nightly --source nse_mirror` | India: resolve, (re)train if due, predict, rank, log, page | see below |
+| 4 | `git -C $CE_US_MIRROR pull --ff-only` | fetch the new US files | seconds |
+| 5 | `python -I -m ce.data.world $CE_US_MIRROR --source world_us --top 500` | rebuild `data/clean/world_us/` | 0.5 min |
+| 6 | `ce nightly --source world_us` | US: same as step 3 | see below |
+| 7 | `ce page` | rebuild `reports/today.html` with one tab per market (step 3 and 6 also do it) | seconds |
+| 8 | `ce verify-ledger` | check the hash chain of every ledger file; exit code 1 if any is broken | seconds |
+
+Steps 2 and 5 were checked on 18 Dec 2026: rebuilding from the same mirror files gives byte-for-byte the same tables as
+the ones in `data/clean/`.
+
+`ce nightly` run time, measured on 18 Dec 2026 with a first-time model training included (the monthly retrain day
+looks the same; other days skip the training): India 80 s, US 58 s. A day with no training (or a rerun of a day
+already predicted) took 37 s for India. Peak memory is about 5 GB (India panel), so keep other heavy jobs off the
+machine while it runs. The whole script, with both data rebuilds, takes about 4 to 5 minutes.
+
+Schedule: India after the mirror's evening update, Monday to Friday (its GitHub Action has committed between about
+18:00 and 23:30 UTC, i.e. 23:30 to 05:00 IST, so start at about 05:30 IST). The US mirror has updated about once a week; on days with no new US file the US step finds the
+day already predicted and only rebuilds the scoreboard. Run the steps one after another, not in parallel: `ce nightly`
+takes a lock (`data/.heavy.lock`) and refuses to start while another heavy job runs. If a run crashes, delete that
+lock file before the next run.
+
+## What `ce nightly --source X` does
+
+1. Loads `data/clean/X/`, builds the feature panel; the decision day is the last date in the data.
+2. **Model**: loads `data/models/X/current.txt`. It retrains on the first run of each calendar month (by data date)
+   or when there is no model yet. **The live model learns only from research data**: rows whose 20-day outcome ends
+   before the locked holdout (the last 12 months of data) are used, the rest are not, and the look-alike library is
+   limited the same way. Only after `ce final-check` has been run once (recorded in that market's ledger) may the live
+   model use the holdout. On 18 Dec 2026 that means both models have learned from outcomes up to Nov 2025 (India to 4 Nov,
+   US to 11 Nov); each card shows `model_trained_until`. The price features of the decision day itself are
+   of course the latest ones.
+3. **Resolve**: every earlier prediction whose 20 trading days are complete in the data gets an `outcome` event
+   (hit target first or not, net return and R after 0.4% round-trip costs, exit date). Every earlier ranked list whose
+   holding window is complete gets a `ranking_outcome` (top-10 return after costs against the equal-weight basket of
+   that day's whole universe).
+4. **Learn**: decay test on each check (drops or restores a check), post-mortems on wrong HIGH signals.
+5. **Predict**: the top 15 stocks by the model go through the checks and become HIGH / LOW / NO TRADE cards with entry
+   zone (next open), stop (1 ATR), target (2 ATR), odds and a plain reason. Each card is appended to the ledger.
+6. **Rank**: the top 10 of the whole universe by the average of two within-day percentile ranks, the model's expected
+   20-day move and 12-1 month momentum (`rank_blend="mom_12_1"`), appended to the ledger as one `ranking` event.
+7. A day is predicted once. A rerun for the same data date (a retried job) adds no predictions and no ranking; it
+   still resolves and rewrites the scoreboard.
+8. Rebuilds the page and verifies the ledger; a broken chain makes the job fail.
+
+## What it writes
+
+| Path | What |
+|---|---|
+| `data/ledger/ledger_nse_mirror.jsonl`, `data/ledger/ledger_world_us.jsonl` | one append-only, hash-chained ledger per market: `model_change`, `prediction`, `ranking`, `outcome`, `ranking_outcome`, `postmortem` |
+| `data/models/<market>/model_<sha>.pkl`, `current.txt` | the live model per market (hash logged in the ledger) |
+| `reports/cards/<market>/cards_<date>.json` / `.txt` | the day's cards (the `.txt` lists only HIGH and LOW) |
+| `reports/cards/<market>/ranked_<date>.json` | the day's ranked top 10 |
+| `reports/cards/<market>/paper_<date>.json` | the running paper scoreboard from the ledger (also `ce paper --source <market>`) |
+| `reports/weekly_<market>_<date>.json` | weekly metrics, written on Fridays |
+| `reports/today.html` | the phone page: one tab per market with cards, top 10, paper record, backtest scoreboard |
+
+`data/` and `reports/cards/` are git-ignored and must never be committed. Back up `data/ledger/` and
+`data/models/`: the ledger is the paper-trading record and cannot be recreated.
+
+Before 18 Dec 2026 both markets shared one ledger and one model folder, so a US run would have used the India model
+and the India retrain date. `data/ledger/ledger.jsonl` (15 India NO TRADE cards for 4 Dec 2026, made on 15 Dec with
+the old data and model) is kept as it was and still verifies; the per-market ledgers start fresh. `--source real`
+(direct NSE download) still uses the old paths.
+
+## Known limits of the daily data (18 Dec 2026)
+
+- **India mirror holes.** The mirror has no files for 30 Nov to 2 Dec 2026 and 7 to 15 Dec 2026. Upstream now has 16
+  and 17 Dec, but a rebuild would jump from 4 Dec to 16 Dec as if it were one session: 1- and 5-day returns, volume
+  z-scores and the 20-bar outcome windows would all span the hole. The page warns whenever the last 60 sessions have a
+  run of 3 or more missing weekdays. The run of 18 Dec kept the data at 4 Dec.
+- **Stale data.** India ends 4 Dec, US 11 Dec. The cards are "as of" that close, so their next open is already in the
+  past. The page says so in red when the data is more than 4 days older than the page.
+- **No upcoming results dates.** The India mirror has no results calendar and the US one (SEC 8-K filing dates, past
+  only) ends in Jul 2025, so the "results due soon" hold-back cannot fire in the live run. The page tells the reader
+  to check results dates themselves.
+- **US survivorship.** The US files hold only stocks still listed when the dataset was made.
+- **Paper record is young.** No card or ranked list has finished its 20 sessions yet; the first can be scored once the
+  data passes about 4 Jan 2027 (India) and 11 Jan 2027 (US). A meaningful record needs a few hundred finished trades.

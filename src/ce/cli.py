@@ -42,10 +42,14 @@ def main(argv=None):
     n = sub.add_parser("nightly", help="nightly run: resolve, learn, predict, log")
     n.add_argument("--source", default="real")
     n.add_argument("--download", action="store_true")
-    pg = sub.add_parser("page", help="rebuild the simple phone page reports/today.html from the latest cards and backtest")
-    pg.add_argument("--source", default="real")
-    sub.add_parser("verify-ledger")
-    sub.add_parser("weekly")
+    pg = sub.add_parser("page", help="rebuild the simple phone page reports/today.html (one tab per market with cards)")
+    pg.add_argument("--source", default=None, help="market to show first (default: every market with cards on disk)")
+    vl = sub.add_parser("verify-ledger", help="check the hash chain of every ledger file (or one market's)")
+    vl.add_argument("--source", default=None, help="only this market's ledger (default: all ledger*.jsonl files)")
+    wk = sub.add_parser("weekly")
+    wk.add_argument("--source", default="real")
+    ps = sub.add_parser("paper", help="running paper-trade scoreboard from a market's ledger")
+    ps.add_argument("--source", default="real")
     f = sub.add_parser("final-check", help="ONE-TIME evaluation on the locked 12-month holdout")
     f.add_argument("--source", default="real")
     f.add_argument("--i-understand-this-uses-the-holdout", dest="confirm", action="store_true")
@@ -116,21 +120,35 @@ def main(argv=None):
     elif a.cmd == "verify-ledger":
         from ce.ledger.ledger import Ledger
 
-        v = Ledger(s.ledger_path).verify()
-        print(v)
-        sys.exit(0 if v.ok else 1)
+        if a.source:
+            paths = [s.for_market(a.source).ledger_path]
+        else:
+            lp = s.ledger_path
+            paths = sorted(lp.parent.glob(f"{lp.stem}*{lp.suffix}")) or [lp]
+        ok = True
+        for p in paths:
+            v = Ledger(p).verify()
+            print(p.name, v)
+            ok &= v.ok
+        sys.exit(0 if ok else 1)
     elif a.cmd == "weekly":
         from ce.learning.loop import weekly_metrics
         from ce.ledger.ledger import Ledger
 
-        print(json.dumps(weekly_metrics(Ledger(s.ledger_path)), indent=1, default=str))
+        print(json.dumps(weekly_metrics(Ledger(s.for_market(a.source).ledger_path)), indent=1, default=str))
+    elif a.cmd == "paper":
+        from ce.learning.loop import paper_scoreboard
+        from ce.ledger.ledger import Ledger
+
+        sm = s.for_market(a.source)
+        print(json.dumps(paper_scoreboard(Ledger(sm.ledger_path), sm), indent=1, default=str))
     elif a.cmd == "final-check":
         from ce.backtest import engine, report
         from ce.backtest.walkforward import holdout_start
         from ce.data import store
         from ce.ledger.ledger import Ledger
 
-        lg = Ledger(s.ledger_path)
+        lg = Ledger(s.for_market(a.source).ledger_path)   # the market's own ledger, which its live model reads
         if any(True for _ in lg.events("final_check")):
             sys.exit("The final check has already been run once; the holdout is spent. See the ledger.")
         if not a.confirm:

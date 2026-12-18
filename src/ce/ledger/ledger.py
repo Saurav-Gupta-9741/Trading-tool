@@ -5,7 +5,8 @@ other fields, and ``prev`` is the previous line's hash, so editing, deleting or 
 chain and ``verify()`` reports the first bad line. Nothing in this module can rewrite a line: the file is only ever
 opened in append mode. Outcomes and post-mortems are new events that point at a prediction id.
 
-Event kinds: prediction, outcome, model_change, postmortem, final_check, note.
+Event kinds: prediction, outcome, model_change, postmortem, final_check, note, ranking (the day's ranked top-n list)
+and ranking_outcome (its result once the holding window has passed).
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 GENESIS = "0" * 64
-KINDS = {"prediction", "outcome", "model_change", "postmortem", "final_check", "note"}
+KINDS = {"prediction", "outcome", "model_change", "postmortem", "final_check", "note", "ranking", "ranking_outcome"}
 
 
 def _canon(d: dict) -> str:

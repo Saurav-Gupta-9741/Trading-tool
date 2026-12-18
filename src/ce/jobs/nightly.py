@@ -47,6 +47,26 @@ def card_text(c: dict) -> str:
             + f"\n{DISCLAIMER}\n")
 
 
+MARKETS = {  # how the page names each data source; anything else is shown by its source name
+    "real": {"name": "India (NSE)", "currency": "₹", "locale": "en-IN", "bench": "Nifty 50"},
+    "nse_mirror": {"name": "India (NSE)", "currency": "₹", "locale": "en-IN", "bench": "Nifty 50"},
+    "world_us": {"name": "United States", "currency": "$", "locale": "en-US", "bench": "US top-500 equal-weight index"},
+}
+
+
+def recent_gaps(dates, sessions: int = 60, min_missing: int = 3) -> list[dict]:
+    """Holes in the last ``sessions`` trading dates: runs of ``min_missing`` or more weekdays with no prices (an
+    exchange holiday is one or two). Features such as 1- and 5-day returns span the hole as if it were one day, and
+    outcome windows count bars, so the page warns about them."""
+    d = pd.DatetimeIndex(sorted(pd.unique(pd.Series(dates))))[-sessions - 1:]
+    out = []
+    for a, b in zip(d[:-1], d[1:]):
+        miss = len(pd.bdate_range(a, b)) - 2
+        if miss >= min_missing:
+            out.append({"after": str(a.date()), "before": str(b.date()), "missing_weekdays": int(miss)})
+    return out
+
+
 def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of: pd.Timestamp,
              out_dir: Path | None = None) -> dict:
     prices = data["prices"][data["prices"]["date"] <= as_of]
@@ -54,56 +74,139 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
     if lm is None or loop.retrain_due(ledger, as_of):
         lm = loop.train_live(panel, s, ledger, prices, reason="monthly" if lm else "first", as_of=as_of)
     n_res = loop.resolve(ledger, prices, s)
+    n_rank_res = loop.resolve_rankings(ledger, prices, s)
     drops = loop.apply_decay(ledger, lm, str(as_of.date()))
     n_pm = loop.postmortems(ledger, s.use_llm)
     day = str(as_of.date())
+    base = {"as_of": day, "market": s.market, "resolved": n_res, "rankings_resolved": n_rank_res, "decay_events": drops,
+            "postmortems": n_pm, "model_trained_until": lm.trained_on_until, "model_uses_holdout": bool(lm.uses_holdout)}
     if any(str(e["payload"].get("decision_date", ""))[:10] == day for e in ledger.events("prediction")):
         # Each day is predicted once. A rerun (for example a retried cron job) must not
         # add a second set of predictions for the same day to the append-only ledger.
-        return {"as_of": day, "resolved": n_res, "decay_events": drops, "postmortems": n_pm,
-                "cards": 0, "high": 0, "low": 0, "skipped_for_results": 0, "already_predicted": True}
+        summary = {**base, "cards": 0, "high": 0, "low": 0, "skipped_for_results": 0, "already_predicted": True}
+        if out_dir is not None:
+            _write_paper(out_dir, day, ledger, s)
+        return summary
     cards = loop.predict_day(panel[panel["date"] <= as_of], lm, prices, s, ledger, as_of,
                              results_calendar=data.get("results_calendar"))
-    summary = {"as_of": str(as_of.date()), "resolved": n_res, "decay_events": drops, "postmortems": n_pm,
-               "cards": len(cards), "high": int((cards["level"] == "HIGH").sum()) if len(cards) else 0,
+    ranked = None
+    if not any(e["payload"].get("decision_date") == day for e in ledger.events("ranking")):
+        ranked = loop.rank_day(panel[panel["date"] <= as_of], lm, s, as_of)
+        if ranked is not None:
+            ranked["ledger_hash"] = ledger.append("ranking", ranked)["hash"]
+    summary = {**base, "cards": len(cards), "high": int((cards["level"] == "HIGH").sum()) if len(cards) else 0,
                "low": int((cards["level"] == "LOW").sum()) if len(cards) else 0,
-               "skipped_for_results": int(((cards["level_before_filters"] != cards["level"])).sum()) if len(cards) else 0}
+               "skipped_for_results": int(((cards["level_before_filters"] != cards["level"])).sum()) if len(cards) else 0,
+               "ranked_top": [r["symbol"] for r in ranked["top"]] if ranked else []}
     if out_dir is not None and len(cards):
         out_dir.mkdir(parents=True, exist_ok=True)
         recs = cards.to_dict("records")
         (out_dir / f"cards_{as_of.date()}.json").write_text(json.dumps(recs, indent=1, default=str))
         shown = [c for c in recs if c["level"] != "NO TRADE"]
         (out_dir / f"cards_{as_of.date()}.txt").write_text("\n".join(card_text(c) for c in shown) or "No HIGH or LOW signals today.\n")
+    if out_dir is not None and ranked is not None:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / f"ranked_{day}.json").write_text(json.dumps({k: v for k, v in ranked.items() if k != "universe"},
+                                                               indent=1, default=str))
+    if out_dir is not None:
+        summary["paper"] = _write_paper(out_dir, day, ledger, s)["trades"]
     return summary
 
 
-def write_page(s: Settings, source: str, as_of: pd.Timestamp | None = None, data: dict | None = None) -> Path:
-    """Rebuild the simple phone page (reports/today.html) from the latest cards and the latest backtest report."""
+def _write_paper(out_dir: Path, day: str, ledger: Ledger, s: Settings) -> dict:
+    sb = loop.paper_scoreboard(ledger, s)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / f"paper_{day}.json").write_text(json.dumps(sb, indent=1, default=str))
+    return sb
+
+
+def _latest(cdir: Path, stem: str, day: str | None) -> tuple[Path | None, str | None]:
+    if day and (cdir / f"{stem}_{day}.json").exists():
+        return cdir / f"{stem}_{day}.json", day
+    files = sorted(cdir.glob(f"{stem}_*.json")) if cdir.exists() else []
+    return (files[-1], files[-1].stem.replace(f"{stem}_", "")) if files else (None, None)
+
+
+def market_payload(s: Settings, source: str, as_of: pd.Timestamp | None = None, data: dict | None = None) -> dict:
+    """Everything the page shows for one market: latest cards, ranked list, paper record and backtest scoreboard."""
     from ce.app import simple_page
 
-    cdir = s.reports_dir / "cards"
-    files = sorted(cdir.glob("cards_*.json")) if cdir.exists() else []
-    if as_of is not None and (cdir / f"cards_{as_of.date()}.json").exists():
-        f = cdir / f"cards_{as_of.date()}.json"
-    else:
-        f = files[-1] if files else None
+    s = s.for_market(source)
+    cdir = s.cards_dir
+    f, day = _latest(cdir, "cards", str(as_of.date()) if as_of is not None else None)
     cards = json.loads(f.read_text()) if f else []
-    day = f.stem.replace("cards_", "") if f else None
+    fr, _ = _latest(cdir, "ranked", day)
+    ranked = json.loads(fr.read_text()) if fr else None
+    fp, _ = _latest(cdir, "paper", day)
+    paper = json.loads(fp.read_text()) if fp else None
     rp = s.reports_dir / f"backtest_{source}.json"
     rep = json.loads(rp.read_text()) if rp.exists() else None
-    src = ""
+    src, sp = "", s.data_dir / "clean" / source / "source.parquet"
     if data is not None and "source" in data:
         src = str(data["source"].iloc[0]["source"])
+    elif sp.exists():
+        src = str(pd.read_parquet(sp).iloc[0]["source"])
     elif rep:
         src = rep.get("source", "")
     note = ""
-    if cards and cards[0].get("model_trained_until"):
-        note = (f"The model has learned from data up to {cards[0]['model_trained_until']}; "
+    trained = (cards[0].get("model_trained_until") if cards else None) or (ranked or {}).get("model_trained_until")
+    if trained:
+        note = (f"The model has learned from data up to {trained}; "
                 "the latest 12 months are kept back for one final honest check.")
-    return simple_page.write(simple_page.payload(cards, rep, day, src, note), s.reports_dir / "today.html")
+    out = simple_page.payload(cards, rep, day, src, note)
+    cdir_clean = s.data_dir / "clean" / source
+    if data is not None:
+        dates, rc = data["prices"]["date"], data.get("results_calendar")
+    else:
+        cp, rp_ = cdir_clean / "prices.parquet", cdir_clean / "results_calendar.parquet"
+        dates = pd.read_parquet(cp, columns=["date"])["date"] if cp.exists() else pd.Series([], dtype="datetime64[ns]")
+        rc = pd.read_parquet(rp_) if rp_.exists() else None
+    out["gaps"] = recent_gaps(dates) if len(dates) else []
+    # The results blackout needs dates announced ahead. If the calendar stops before the signal day it cannot fire.
+    last_rc = pd.to_datetime(rc["date"]).max() if rc is not None and len(rc) else None
+    out["results_calendar_to"] = None if last_rc is None or pd.isna(last_rc) else str(last_rc.date())
+    out.update({"key": source, **MARKETS.get(source, {"name": source, "currency": "", "locale": "en-US", "bench": "index"}),
+                "ranked": ranked, "paper": paper, "rank_test": _rank_test(rep)})
+    return out
+
+
+def _rank_test(rep: dict | None) -> dict | None:
+    """The backtest's ranked top-10 result, for the line under the live list (None if the report has none)."""
+    rp = (rep or {}).get("ranked_portfolio") or {}
+    if rp.get("cagr") is None:
+        return None
+    blend = (rep.get("settings") or {}).get("rank_blend") or ""
+    return {"start": rp.get("start"), "end": rp.get("end"), "cagr": rp.get("cagr"), "max_dd": rp.get("max_dd"),
+            "basket_cagr": (rp.get("universe_eq") or {}).get("cagr"), "t": (rp.get("hedged_universe") or {}).get("t"),
+            "same_rule": bool(blend), "blend": blend}
+
+
+def page_sources(s: Settings) -> list[str]:
+    """Markets with cards on disk: cards/<source>/ folders, plus the original single-market cards/ folder as "real"."""
+    root = s.reports_dir / "cards"
+    found = sorted(p.name for p in root.iterdir() if p.is_dir() and any(p.glob("cards_*.json"))) if root.exists() else []
+    if root.exists() and any(root.glob("cards_*.json")):
+        found.insert(0, "real")
+    return found
+
+
+def write_page(s: Settings, source: str | list | None = None, as_of: pd.Timestamp | None = None,
+               data: dict | None = None) -> Path:
+    """Rebuild the simple phone page (reports/today.html) with one tab per market. ``source`` None = every market
+    with cards on disk; the market named first (or the one just run) is shown first."""
+    from ce.app import simple_page
+
+    first = [source] if isinstance(source, str) else list(source or [])
+    srcs = first + [x for x in page_sources(s) if x not in first]
+    if isinstance(source, str):  # a nightly run: keep the usual order (India, then US) on every page
+        srcs = sorted(srcs, key=lambda x: (list(MARKETS).index(x) if x in MARKETS else len(MARKETS), x))
+    srcs = srcs or ["real"]
+    mk = [market_payload(s, x, as_of if x == source else None, data if x == source else None) for x in srcs]
+    return simple_page.write(simple_page.page(mk), s.reports_dir / "today.html")
 
 
 def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False) -> dict:
+    s = s.for_market(source)
     with heavy_lock(s):
         if download and source == "real":
             store.save(store.build_real(), "real")
@@ -111,11 +214,15 @@ def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False
         panel = build_panel(data, s)
         ledger = Ledger(s.ledger_path)
         as_of = panel["date"].max()
-        summary = run_once(data, panel, s, ledger, as_of, s.reports_dir / "cards")
+        summary = run_once(data, panel, s, ledger, as_of, s.cards_dir)
+        summary["ledger"] = str(s.ledger_path)
+        summary["data_age_days"] = int((pd.Timestamp.now().normalize() - as_of.normalize()).days)
+        summary["data_gaps"] = recent_gaps(data["prices"]["date"])
         summary["page"] = str(write_page(s, source, as_of, data))
         if as_of.weekday() == 4:
             wk = loop.weekly_metrics(ledger)
-            (s.reports_dir / f"weekly_{as_of.date()}.json").write_text(json.dumps(wk, indent=1, default=str))
+            stem = f"weekly_{source}_{as_of.date()}" if s.market else f"weekly_{as_of.date()}"
+            (s.reports_dir / f"{stem}.json").write_text(json.dumps(wk, indent=1, default=str))
         v = ledger.verify()
         summary["ledger_ok"], summary["ledger_lines"] = v.ok, v.lines
         if not v.ok:
@@ -134,6 +241,6 @@ def replay(data: dict, s: Settings, days: int, end: pd.Timestamp | None = None) 
     ledger = Ledger(s.ledger_path)
     out = []
     for d in dates[-days:]:
-        out.append(run_once(data, panel, s, ledger, pd.Timestamp(d), s.reports_dir / "cards"))
+        out.append(run_once(data, panel, s, ledger, pd.Timestamp(d), s.cards_dir))
         log.info("replay %s %s", d, out[-1])
     return out

@@ -63,7 +63,7 @@ class LiveModel:
 
 
 def _model_dir(s: Settings) -> Path:
-    p = s.data_dir / "models"
+    p = s.model_dir
     p.mkdir(parents=True, exist_ok=True)
     return p
 
@@ -392,3 +392,130 @@ def retrain_due(ledger: Ledger, as_of: pd.Timestamp) -> bool:
         if e["payload"].get("event") == "retrain":
             last = pd.Timestamp(e["payload"]["as_of"])
     return last is None or (as_of.year, as_of.month) != (last.year, last.month)
+
+
+# --- ranked top-n list (the live twin of backtest/ranked.py) and the paper-trade scoreboard -------------------------
+
+def rank_day(panel: pd.DataFrame, lm: LiveModel, s: Settings, as_of: pd.Timestamp | None = None) -> dict | None:
+    """Today's ranked top-n, scored the way the backtest's ranked portfolio is: the live model's expected 20-day move
+    (``fwd_mid``), blended with 12-1 momentum by the average of the two within-day percentile ranks when
+    ``s.rank_blend`` names a column. Uses only rows of ``as_of`` (all known at that close). Returns a ledger payload."""
+    as_of = as_of or panel["date"].max()
+    today = panel[(panel["date"] == as_of) & panel["in_universe"] & panel["atr"].notna()].copy()
+    if today.empty:
+        return None
+    mid, _, _ = lm.price_range.interval(today[lm.cols])
+    today["fwd_mid"] = np.asarray(mid, float)
+    blend = str(getattr(s, "rank_blend", "") or "")
+    score = today["fwd_mid"].rank(pct=True)
+    if blend and blend in today:
+        score = (score + today[blend].rank(pct=True)) / 2
+        score[today[blend].isna()] = np.nan
+    else:
+        blend = ""
+    today["rank_score"] = score
+    top = today.dropna(subset=["rank_score"]).sort_values(["rank_score", "symbol"], ascending=[False, True],
+                                                          kind="mergesort").head(int(s.rank_n))
+    rows = [{"rank": i + 1, "symbol": r["symbol"], "close": round(float(r["close"]), 2),
+             "score": round(float(r["rank_score"]), 4), "exp_move_20d": round(float(np.expm1(r["fwd_mid"])), 4),
+             "mom_12_1": None if not np.isfinite(r.get("mom_12_1", np.nan)) else round(float(np.expm1(r["mom_12_1"])), 4)}
+            for i, (_, r) in enumerate(top.iterrows())]
+    return {"decision_date": str(as_of.date()), "market": s.market, "n": int(s.rank_n), "hold_days": int(s.rank_every),
+            "blend": blend or "none", "score": "fwd_mid", "cost_round_trip": s.cost_round_trip,
+            "entry": "next session's open, equal weight", "top": rows,
+            "universe": sorted(today["symbol"].astype(str).tolist()),
+            "model_trained_until": lm.trained_on_until, "disclaimer": DISCLAIMER}
+
+
+def _open_exit_returns(prices: pd.DataFrame, symbols: list, d: pd.Timestamp, hold: int, cost: float):
+    """Net return from the open after ``d`` to the open ``hold`` sessions later, per symbol, on the market's own
+    trading calendar. None if that exit open is not in the data yet. A stock that stops trading is marked at its
+    last close before the exit. A stock with no entry open is left out."""
+    cal = pd.DatetimeIndex(sorted(prices["date"].unique()))
+    t = int(cal.searchsorted(d))
+    if t >= len(cal) or cal[t] != d or t + 1 + hold >= len(cal):
+        return None
+    e_day, x_day = cal[t + 1], cal[t + 1 + hold]
+    px = prices[prices["symbol"].isin(symbols) & (prices["date"] >= e_day) & (prices["date"] <= x_day)]
+    out = {}
+    for sy, g in px.sort_values("date").groupby("symbol"):
+        first = g.iloc[0]
+        if first["date"] != e_day or not np.isfinite(first["open"]) or first["open"] <= 0:
+            continue
+        last = g.iloc[-1]
+        ex = float(last["open"]) if last["date"] == x_day and np.isfinite(last["open"]) else float(last["close"])
+        out[sy] = ex * (1 - cost / 2) / (float(first["open"]) * (1 + cost / 2)) - 1
+    return out, x_day
+
+
+def resolve_rankings(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
+    """Append a ranking_outcome for every logged ranking whose holding window has ended in the data: the top-n's
+    average return after costs (bought at the next open, sold at the open ``hold_days`` sessions later) against the
+    equal-weight basket of that day's whole universe (same entry and exit, no costs)."""
+    done = {e["payload"]["ranking"] for e in ledger.events("ranking_outcome")}
+    n = 0
+    for e in ledger.events("ranking"):
+        if e["hash"] in done:
+            continue
+        p = e["payload"]
+        d, hold = pd.Timestamp(p["decision_date"]), int(p.get("hold_days", s.rank_every))
+        top = [r["symbol"] for r in p["top"]]
+        res = _open_exit_returns(prices, top, d, hold, float(p.get("cost_round_trip", s.cost_round_trip)))
+        if res is None:
+            continue
+        r_top, x_day = res
+        r_all, _ = _open_exit_returns(prices, p.get("universe", top), d, hold, 0.0)
+        top_ret = float(np.mean(list(r_top.values()))) if r_top else None
+        bas_ret = float(np.mean(list(r_all.values()))) if r_all else None
+        ledger.append("ranking_outcome", {
+            "ranking": e["hash"], "decision_date": p["decision_date"], "exit_date": str(x_day.date()),
+            "top_ret_net": top_ret, "basket_ret": bas_ret,
+            "excess": None if top_ret is None or bas_ret is None else top_ret - bas_ret,
+            "per_symbol": {k: round(v, 5) for k, v in r_top.items()}, "n_basket": len(r_all)})
+        n += 1
+    return n
+
+
+def _due(day: str, sessions: int) -> str:
+    """Rough first date a window can close (weekdays only; exchange holidays push it out a little)."""
+    return str((pd.Timestamp(day) + pd.offsets.BDay(sessions)).date())
+
+
+def paper_scoreboard(ledger: Ledger, s: Settings) -> dict:
+    """Running paper-trade record from the ledger alone. HIGH and LOW cards are the paper trades (entry at the next
+    open, stop 1 ATR, target 2 ATR, 20 sessions, costs included); NO TRADE cards are resolved too, as a yardstick."""
+    preds = [e["payload"] for e in ledger.events("prediction")]
+    df = outcomes_frame(ledger)
+    out = {"predictions": len(preds), "resolved": int(len(df)), "levels": {}, "cost_round_trip": s.cost_round_trip}
+    done = set(zip(df["symbol"], df["decision_date"])) if len(df) else set()
+    for lv in ("HIGH", "LOW", "NO TRADE"):
+        logged = [p for p in preds if p.get("level") == lv]
+        open_ = [p for p in logged if (p["symbol"], p["decision_date"]) not in done]
+        g = df[df["level"] == lv] if len(df) else df
+        out["levels"][lv] = {
+            "logged": len(logged), "open": len(open_), "resolved": int(len(g)),
+            "hit_rate": float(g["label"].mean()) if len(g) else None,
+            "avg_R": float(g["r_mult"].mean()) if len(g) else None,
+            "avg_ret_net": float(g["ret_net"].mean()) if len(g) else None,
+            "first_due": min((_due(p["decision_date"], s.horizon) for p in open_), default=None)}
+    trades = df[df["level"].isin(["HIGH", "LOW"])] if len(df) else df
+    out["trades"] = {"resolved": int(len(trades)),
+                     "hit_rate": float(trades["label"].mean()) if len(trades) else None,
+                     "avg_R": float(trades["r_mult"].mean()) if len(trades) else None,
+                     "open": sum(out["levels"][lv]["open"] for lv in ("HIGH", "LOW"))}
+    rk = [e for e in ledger.events("ranking")]
+    ro = [e["payload"] for e in ledger.events("ranking_outcome")]
+    done_r = {o["ranking"] for o in ro}
+    ex = [o["excess"] for o in ro if o.get("excess") is not None]
+    out["ranked"] = {"logged": len(rk), "resolved": len(ro),
+                     "avg_top_ret_net": float(np.mean([o["top_ret_net"] for o in ro if o.get("top_ret_net") is not None])) if ro else None,
+                     "avg_basket_ret": float(np.mean([o["basket_ret"] for o in ro if o.get("basket_ret") is not None])) if ro else None,
+                     "avg_excess": float(np.mean(ex)) if ex else None,
+                     "beat_basket": float(np.mean([x > 0 for x in ex])) if ex else None,
+                     "first_due": min((_due(e["payload"]["decision_date"], int(e["payload"].get("hold_days", s.rank_every)) + 1)
+                                       for e in rk if e["hash"] not in done_r), default=None)}
+    n = out["trades"]["resolved"]
+    out["note"] = ("No paper trade has finished its 20-session window yet." if n == 0 else
+                   f"Only {n} paper trades have finished: far too few to judge the tool (it takes a few hundred)."
+                   if n < 100 else f"{n} paper trades finished.")
+    return out

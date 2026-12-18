@@ -23,14 +23,19 @@ def _load_env() -> None:
 _load_env()
 
 DISCLAIMER = "Research only. Not investment advice. Paper trading only; no real money."
+_DATA_DIR = Path(os.getenv("CE_DATA_DIR", ROOT / "data"))
 
 
 @dataclass(frozen=True)
 class Settings:
     # --- paths
-    data_dir: Path = Path(os.getenv("CE_DATA_DIR", ROOT / "data"))
+    data_dir: Path = _DATA_DIR
     reports_dir: Path = Path(os.getenv("CE_REPORTS_DIR", ROOT / "reports"))
-    ledger_path: Path = Path(os.getenv("CE_LEDGER_PATH", ROOT / "data" / "ledger" / "ledger.jsonl"))
+    # the ledger follows CE_DATA_DIR unless CE_LEDGER_PATH says otherwise (it used to stay under the code folder)
+    ledger_path: Path = Path(os.getenv("CE_LEDGER_PATH", _DATA_DIR / "ledger" / "ledger.jsonl"))
+    # Market of the live loop ("" = the original single-market layout). Set by ``for_market``: each market then has
+    # its own ledger, live model and cards, so India and the US never share a model, a retrain date or a track record.
+    market: str = ""
 
     # --- universe
     universe_size: int = 100            # point-in-time top-N by traded value
@@ -169,6 +174,27 @@ class Settings:
     kronos_device: str = os.getenv("CE_KRONOS_DEVICE", "cpu")
 
     seed: int = 7
+
+    def for_market(self, source: str) -> "Settings":
+        """Settings for one market's live loop. ``real`` keeps the original paths (ledger.jsonl, models/, cards/);
+        any other source gets ledger_<source>.jsonl next to it, models/<source>/ and cards/<source>/."""
+        from dataclasses import replace
+
+        if self.market == (source if source not in ("", "real") else ""):
+            return self
+        lp, suf = self.ledger_path, f"_{self.market}"
+        base = lp.with_name(lp.stem[: -len(suf)] + lp.suffix) if self.market and lp.stem.endswith(suf) else lp
+        if not source or source == "real":
+            return replace(self, market="", ledger_path=base)
+        return replace(self, market=source, ledger_path=base.with_name(f"{base.stem}_{source}{base.suffix}"))
+
+    @property
+    def model_dir(self) -> Path:
+        return self.data_dir / "models" / self.market if self.market else self.data_dir / "models"
+
+    @property
+    def cards_dir(self) -> Path:
+        return self.reports_dir / "cards" / self.market if self.market else self.reports_dir / "cards"
 
     def as_dict(self) -> dict:
         d = asdict(self)
