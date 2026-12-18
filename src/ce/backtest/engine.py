@@ -156,7 +156,11 @@ def build_panel(data: dict, s: Settings, universe_only: bool = False) -> pd.Data
                            sector_opts=sector_opts(s) if getattr(s, "sector_features", False) else None,
                            breadth_opts=breadth_opts(s) if getattr(s, "breadth_features", False) else None)
     feats = add_shape(feats)
-    uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history)
+    members = None
+    if getattr(s, "universe_members_file", ""):
+        from ce.data.members import load_members
+        members = load_members(s.universe_members_file, getattr(s, "universe_members_changes", "") or None)
+    uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history, members=members)
     if universe_only:
         keep = _left_join(feats[["symbol", "date"]], uni, ["symbol", "date"])["in_universe"]
         feats = feats[keep.fillna(False).astype(bool).to_numpy()].reset_index(drop=True)
