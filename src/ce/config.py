@@ -103,6 +103,9 @@ class Settings:
     # within-day ranked features); a repeated name gets its own seed (bagging). Empty = today's single LightGBM. When
     # set, the primary classifier AND the forward-return regressor (fwd_mid: price range, ranked portfolio) become
     # averages; classifier members are each Platt-calibrated on the fold's calibration block first (never on test rows).
+    # Tested 18 Dec 2026 on India and the US (reports/sig_ensemble_plan.md): 5 LightGBM seeds and lgbm x2 + catboost +
+    # logit both LOWERED the pooled AUC (~0.015) with within-day ranking unchanged, and the ranked top-10 did not beat
+    # the basket by more in both markets, so off by default. Untested next step: ensemble_calibrate=False.
     ensemble: tuple = ()
     ensemble_calibrate: bool = True
     ev_filter: bool = False             # HIGH only when the predicted forward return beats cost_round_trip
