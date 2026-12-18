@@ -49,7 +49,9 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
     for t in range(T):
         if t in plan:
             held = set(np.flatnonzero(sh > 0).tolist())
-            tgt = [j for j in plan[t](held)]
+            out = plan[t](held)
+            wmap = out[1] if isinstance(out, tuple) else {}
+            tgt = [j for j in (out[0] if isinstance(out, tuple) else out)]
             px = np.where(np.isfinite(O[t]), O[t], C[t - 1] if t > 0 else O[t])
             px = np.where(np.isfinite(px), px, 0.0)
             cur = sh * px
@@ -60,14 +62,16 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
             tgt = [j for j in tgt if not stuck[j]]
             Efree = E - cur[stuck].sum()
             if tgt and Efree > 0:
+                w = np.array([wmap.get(j, 1.0) for j in tgt], float)
+                w = w / w.sum() if np.isfinite(w).all() and w.sum() > 0 else np.full(len(tgt), 1.0 / len(tgt))
                 Enet = Efree
                 for _ in range(6):  # cost depends on the trades, which depend on equity after cost: fixed point
                     want[:] = 0.0
-                    want[tgt] = Enet / len(tgt)
+                    want[tgt] = Enet * w
                     want[stuck] = cur[stuck]
                     Enet = Efree - h * np.abs(want - cur).sum()
                 want[:] = 0.0
-                want[tgt] = Enet / len(tgt)
+                want[tgt] = Enet * w
             want[stuck] = cur[stuck]
             d = want - cur
             moved = np.flatnonzero(np.abs(d) > 1e-9 * max(E, 1.0))
@@ -99,16 +103,20 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
 
 def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fwd_mid", n: int | None = None,
                     every: int | None = None, buffer: float | None = None, cost: float | None = None,
-                    index: pd.Series | pd.DataFrame | None = None, regime: bool | None = None,
+                    index: pd.Series | pd.DataFrame | None = None, regime: bool | str | None = None,
+                    weight: str | None = None, sector_cap: int | None = None, blend: str | None = None,
                     min_coverage: float | None = None) -> tuple[pd.Series, pd.DataFrame, dict]:
     """Top-n by ``score``, rebalanced every ``every`` trading days with a hold buffer. Returns (daily equity starting
     at s.capital, trades, stats). ``index``: optional benchmark closes (Series by date, or frame with date/close).
     ``regime`` (setting ``rank_regime``): at a rebalance where the oos rows say the index closed below its 200-day
-    average (column idx_above_ma200, known at that close), hold cash instead of stocks until the next rebalance.
-    ``min_coverage`` (setting ``rank_min_coverage``): a date counts as a decision date only if at least this share of
-    the typical (median) number of scored names per date has a score. At the end of the research window only rows
-    whose label resolved early are left (stocks that stopped trading), so without this the whole book would be put
-    into one or two dying stocks; the longer the horizon, the longer that thin tail. Uses counts only, no returns."""
+    average (column idx_above_ma200, known at that close), hold cash instead of stocks until the next rebalance;
+    ``regime="learned"`` does so only when, in windows already finished, the equal-weight basket lost money after such
+    dates. ``blend`` (setting ``rank_blend``, a column such as ``mom_12_1``): rank by the average of the date's
+    percentile ranks of ``score`` and that column instead of by ``score`` alone; "" or a missing column turns it off.
+    ``weight="inv_vol"`` weights holdings by 1 / vol_20 instead of equally; ``sector_cap`` > 0 holds at most that many
+    names per known sector. ``min_coverage`` (setting ``rank_min_coverage``): a date counts as a decision date only if at
+    least this share of the typical number of scored names has a score, so the end of the research window (only stocks
+    that stopped trading are left) is not traded. All of these use only values known at the decision close."""
     n = int(n if n is not None else getattr(s, "rank_n", 10))
     every = int(every if every is not None else getattr(s, "rank_every", 20))
     buffer = float(buffer if buffer is not None else getattr(s, "rank_buffer", 2.0))
@@ -117,15 +125,28 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     keep_k = max(n, int(math.floor(buffer * n + 1e-9)))
     empty = (pd.Series(dtype=float, name="equity"), pd.DataFrame(), {"n_rebalances": 0})
 
-    regime = bool(regime if regime is not None else getattr(s, "rank_regime", False))
+    regime = regime if regime is not None else getattr(s, "rank_regime", False)
+    learned = regime == "learned"
+    regime = bool(regime)
+    weight = str(weight if weight is not None else getattr(s, "rank_weight", "equal"))
+    sector_cap = int(sector_cap if sector_cap is not None else getattr(s, "rank_sector_cap", 0) or 0)
     risk_off: set = set()
     if regime and "idx_above_ma200" in oos:
         rg = oos.assign(date=pd.to_datetime(oos["date"])).groupby("date")["idx_above_ma200"].first()
         risk_off = set(rg.index[rg.fillna(1).astype(float) < 0.5])
-    o = oos[["date", "symbol", score]].dropna()
+    blend = str(blend if blend is not None else getattr(s, "rank_blend", "") or "")
+    if blend and blend in oos and score in oos and blend != score:
+        g = oos.assign(_d=pd.to_datetime(oos["date"])).groupby("_d")
+        oos = oos.assign(_blend=((g[score].rank(pct=True) + g[blend].rank(pct=True)) / 2).to_numpy())
+        oos.loc[oos[score].isna() | oos[blend].isna(), "_blend"] = np.nan
+        score_name, score = score, "_blend"
+    else:
+        blend, score_name = "", score
+    extra = [c for c in (["vol_20"] if weight == "inv_vol" else []) + (["sector"] if sector_cap > 0 else []) if c in oos]
+    o = oos[["date", "symbol", score] + extra].dropna(subset=[score])
     if o.empty or prices.empty:
         return empty
-    o = o.assign(date=pd.to_datetime(o["date"])).groupby(["date", "symbol"], as_index=False)[score].last()
+    o = o.assign(date=pd.to_datetime(o["date"])).groupby(["date", "symbol"], as_index=False).last()
     cov = float(min_coverage if min_coverage is not None else getattr(s, "rank_min_coverage", 0.0))
     cnt = o.groupby("date").size()
     thin = cnt.index[cnt < cov * cnt.median()] if cov > 0 else cnt.index[:0]
@@ -162,8 +183,31 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     last_bar = np.where(has.any(0), len(cal) - 1 - np.argmax(has[::-1], axis=0), -1)
     O, C = O.to_numpy(float), Craw.ffill().to_numpy(float)
 
-    ranks = {d: g.sort_values(score, ascending=False, kind="mergesort")["symbol"].tolist()
-             for d, g in o[o["date"].isin(dec)].groupby("date")}
+    od = o[o["date"].isin(dec)].sort_values(["date", score], ascending=[True, False], kind="mergesort")
+    ranks = {d: g["symbol"].tolist() for d, g in od.groupby("date")}
+    inv_vol = ({(d, col[sy]): 1.0 / v for d, sy, v in zip(od["date"], od["symbol"], od["vol_20"])
+                if sy in col and np.isfinite(v) and v > 0} if "vol_20" in od else {})
+    sect = ({(d, col[sy]): sc for d, sy, sc in zip(od["date"], od["symbol"], od["sector"])
+             if sy in col and isinstance(sc, str) and sc != "UNKNOWN"} if "sector" in od else {})
+
+    if learned and risk_off:
+        # keep only the risk-off dates on which past evidence says cash beat the basket: the equal-weight basket's
+        # return from the open after each earlier risk-off decision to the open after the next decision, using only
+        # windows that ended (next-open known) before the current decision's close
+        fwd = {}
+        for a, b in zip(dec[:-1], dec[1:]):
+            ea, eb = pos[a] + 1, pos[b] + 1
+            r = O[eb] / O[ea] - 1
+            r = r[np.isfinite(r)]
+            fwd[a] = (eb, float(r.mean()) if len(r) else np.nan)
+        keep = set()
+        for d in dec:
+            if d not in risk_off:
+                continue
+            past = [v for a, (eb, v) in fwd.items() if a in risk_off and eb <= pos[d] and np.isfinite(v)]
+            if past and np.mean(past) < 0:
+                keep.add(d)
+        risk_off = keep
 
     def eligible(d):  # ranked names that can be bought at the next open
         e = pos[d] + 1
@@ -175,9 +219,26 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
 
         def f(held):
             el = eligible(d)
-            keep = [j for j in el[:keep_k] if j in held][:n]
+            cnt: dict = {}
+
+            def room(j):  # sector cap: at most sector_cap names per known sector
+                if sector_cap <= 0 or (d, j) not in sect:
+                    return True
+                if cnt.get(sect[d, j], 0) >= sector_cap:
+                    return False
+                cnt[sect[d, j]] = cnt.get(sect[d, j], 0) + 1
+                return True
+            keep = [j for j in el[:keep_k] if j in held and room(j)][:n]
             rest = [j for j in el if j not in keep]
-            return keep + rest[: n - len(keep)]
+            pick = list(keep)
+            for j in rest:
+                if len(pick) >= n:
+                    break
+                if room(j):
+                    pick.append(j)
+            if weight == "inv_vol":
+                return pick, {j: inv_vol.get((d, j), np.nan) for j in pick}
+            return pick
         return f
 
     def all_plan(d):
@@ -189,11 +250,12 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     first = pos[dec[0]]  # the curve starts on the first decision date, at capital
     eq, ueq = eq.iloc[first:], ueq.iloc[first:]
 
-    st = {"score": score, "n": n, "every": every, "buffer": buffer, "cost_round_trip": cost,
+    st = {"score": score_name, "blend": blend, "n": n, "every": every, "buffer": buffer, "cost_round_trip": cost,
           "start": str(eq.index[0].date()), "end": str(eq.index[-1].date()), **_stats(eq, capital),
           "n_rebalances": len(dec), "avg_turnover": float(np.mean(turns[1:])) if len(turns) > 1 else None,
           "avg_names_replaced": float(np.mean(repl[1:])) if len(repl) > 1 else None,
-          "trades": int(len(trades)), "regime_filter": regime,
+          "trades": int(len(trades)), "regime_filter": "learned" if learned else regime, "weight": weight,
+          "sector_cap": sector_cap,
           "risk_off_rebalances": int(sum(d in risk_off for d in dec)), "thin_dates_skipped": int(len(thin))}
     u = _stats(ueq, capital)
     st["universe_eq"] = {**u, "avg_turnover": float(np.mean(uturns[1:])) if len(uturns) > 1 else None}
