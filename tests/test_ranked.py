@@ -137,3 +137,57 @@ def test_regime_filter_holds_cash_when_index_is_below_its_average():
     eq_on, _, _ = simulate_ranked(oos, prices, s, regime=False)
     assert st_off["risk_off_rebalances"] == st_off["n_rebalances"] and len(tr_off) == 0
     assert eq_off.iloc[-1] == 1000.0 and eq_on.iloc[-1] < 1000.0
+
+
+def test_momentum_blend_ranks_by_average_percentile():
+    # A has the best score but the worst momentum; B is second on score and best on momentum:
+    # blended percentiles A 0.625, B 0.875, C and D 0.5, so the blend picks B and score alone picks A
+    oos = _oos({"A": 0.05, "B": 0.04, "C": 0.0, "D": -0.01})
+    oos["mom_12_1"] = oos["symbol"].map({"A": -0.5, "B": 0.9, "C": 0.4, "D": 0.5})
+    px = _prices(["A", "B", "C", "D"])
+    _, tr_b, st_b = simulate_ranked(oos, px, S, blend="mom_12_1")
+    _, tr_s, st_s = simulate_ranked(oos, px, S, blend="")
+    assert tr_b.loc[tr_b["side"] == "buy", "symbol"].unique().tolist() == ["B"]
+    assert tr_s.loc[tr_s["side"] == "buy", "symbol"].unique().tolist() == ["A"]
+    assert st_b["blend"] == "mom_12_1" and st_s["blend"] == "" and st_b["score"] == "fwd_mid"
+    # a missing column turns the blend off rather than failing
+    _, tr_m, st_m = simulate_ranked(oos.drop(columns="mom_12_1"), px, S, blend="mom_12_1")
+    assert st_m["blend"] == "" and tr_m.loc[tr_m["side"] == "buy", "symbol"].unique().tolist() == ["A"]
+
+
+def test_momentum_blend_uses_only_the_decision_day_values():
+    # momentum flips after the decision day: the first holding is chosen from the decision day's ranks only
+    oos = _oos({"A": 0.05, "B": 0.04, "C": 0.0})
+    oos["mom_12_1"] = np.where(oos["date"] == DAYS[0], oos["symbol"].map({"A": -1.0, "B": 1.0, "C": 0.0}),
+                               oos["symbol"].map({"A": 1.0, "B": -1.0, "C": 0.0}))
+    _, tr, _ = simulate_ranked(oos, _prices(["A", "B", "C"]), replace(S, rank_every=100), blend="mom_12_1")
+    assert tr.loc[tr["side"] == "buy", "symbol"].tolist() == ["B"]
+
+
+def test_inverse_vol_weights_and_sector_cap():
+    oos = _oos({"A": 0.05, "B": 0.04, "C": 0.03})
+    oos["vol_20"] = oos["symbol"].map({"A": 0.01, "B": 0.03, "C": 0.02})
+    oos["sector"] = oos["symbol"].map({"A": "X", "B": "X", "C": "UNKNOWN"})
+    px = _prices(["A", "B", "C"])
+    s = replace(S, rank_n=2, rank_every=100)
+    _, tr, _ = simulate_ranked(oos, px, s, cost=0.0, weight="inv_vol", blend="")
+    buys = tr[tr["side"] == "buy"].set_index("symbol")["value"]
+    assert set(buys.index) == {"A", "B"} and buys["A"] / buys["B"] == pytest.approx(3.0)
+    _, tr, _ = simulate_ranked(oos, px, s, cost=0.0, sector_cap=1, blend="")
+    assert set(tr.loc[tr["side"] == "buy", "symbol"]) == {"A", "C"}  # B is a second X; UNKNOWN is not capped
+
+
+def test_learned_regime_needs_past_losses_after_risk_off():
+    # always below the 200-day average. Falling prices: the first risk-off window must finish before cash is chosen,
+    # so the first rebalance still buys and a later one goes to cash. Rising prices: never cash.
+    days = pd.bdate_range("2020-01-01", periods=120)
+    syms = [f"S{i}" for i in range(4)]
+    oos = pd.DataFrame([{"date": d, "symbol": sy, "fwd_mid": i * 0.01, "idx_above_ma200": 0.0}
+                        for d in days for i, sy in enumerate(syms)])
+    s = replace(SETTINGS, rank_n=2, capital=1000.0)
+    for drift, cash_later in ((0.99, True), (1.01, False)):
+        px = pd.DataFrame([{"date": d, "symbol": sy, "open": 100.0 * drift ** k, "close": 100.0 * drift ** k}
+                           for k, d in enumerate(days) for sy in syms])
+        _, tr, st = simulate_ranked(oos, px, s, regime="learned", blend="")
+        assert tr.iloc[0]["date"] == days[1] and tr.iloc[0]["side"] == "buy"
+        assert (0 < st["risk_off_rebalances"] < st["n_rebalances"]) if cash_later else st["risk_off_rebalances"] == 0

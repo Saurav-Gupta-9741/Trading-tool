@@ -123,6 +123,9 @@ class Settings:
     rank_model: bool = False          # also fit a ranker on market-relative forward returns; the ranked portfolio uses it
     rank_buffer: float = 2.0          # ranked portfolio: keep a holding while it ranks within top buffer x n (fixed a priori)
     rank_regime: bool = False         # ranked portfolio: hold cash while the index is below its 200-day average
+    rank_blend: str = "mom_12_1"      # ranked portfolio: rank by the average percentile of the score and this column
+                                      # ("" = score alone). 12-1 momentum beat score-alone in both India and the US
+                                      # after costs (reports/sig_portfolio_results.md); equal weights, nothing tuned
     hedge_lookback: int = 250         # days of past returns used to size the market hedge in the market-neutral test
 
     # --- switches (off until keys / budget are supplied)
