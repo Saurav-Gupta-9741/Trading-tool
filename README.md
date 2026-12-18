@@ -78,6 +78,37 @@ dates where only a few stocks still have a score (`rank_min_coverage`): at the v
 stocks that stopped trading are left, and the book was being put into one or two dying stocks (with 60-day labels
 this cost the India basket about 6 points a year). Earlier results are unchanged by it.
 
+## Improvement loop, round 1 (18 Dec 2026)
+
+Seven helpers worked side by side, each on its own branch: two bug hunters, four idea testers, one on speed.
+
+- **Data fixes:** India now finds splits, bonuses and demergers from NSE's price bands (365 more), links 501 renamed
+  tickers (e.g. ZOMATO to ETERNAL), keeps days traded in the BE/BZ series, drops ETFs and broken daily files. The US
+  stock pool is now picked from trailing traded value only (it was picked with each file's last-year value, a
+  look-ahead), and the US index uses only that day's top 500.
+- **Look-ahead removed:** `rs_sector_60` came from a map of today's Nifty 100, so having a value at all told the model
+  a stock later joined the index. It is out of the model (`static_sector_feature=False`).
+- **Backtest fixes:** outcome timing on each stock's own bars, days per year taken from the data, an embargo of at
+  least one horizon, and the ranked book skips the thin last dates where only dying stocks still have a score.
+- **New default:** the ranked top 10 is chosen by the average of the model score's and 12-1 momentum's percentile
+  (`rank_blend="mom_12_1"`), the only one of six pre-declared portfolio rules that helped in both markets.
+- **Tried, no gain in both markets (kept as options, off):** peer-group strength and market breadth, a cross-sectional
+  rank target, a 60-day horizon, LightGBM/CatBoost/logit ensembles, slower rebalancing, hold buffers, inverse-vol
+  weights, sector caps, a learned regime filter.
+- **Speed:** a backtest takes about half the time and half the memory, with identical results.
+
+Walk-forward on the rebuilt data, after costs:
+
+| | HIGH signals | HIGH hit rate | Average per HIGH | Odds error | Top-10 a year (worst fall) | Basket a year | Index a year |
+|---|---|---|---|---|---|---|---|
+| India, Jun 2015 to Nov 2025 | 3,862 | 36.1% (32.2-40.0) | -0.09R | 3.3 pts | 10.7% (-53%) | 10.5% | Nifty 12.7% (-36%) |
+| US, Jan 2015 to Nov 2025 | 6,616 | 37.5% (33.7-41.0) | -0.02R | 4.4 pts | 33.5% (-40%) | 17.1% | 8.9% (equal-weight) |
+
+India: the top 10 matches the basket (+0.2% a year, t 0.04) and trails the Nifty, so there is no edge. US: +15.1% a
+year over the basket (t 1.9), but the US files hold only stocks still listed today, and momentum among survivors is
+flattered by that bias, so this is not trusted until it is re-tested on point-in-time index members. The success gate
+fails in both markets. The locked last 12 months are untouched.
+
 ## Data fix (17 Dec 2026): splits and bonuses left in the India prices
 
 While drawing the charts, Reliance's 1:1 bonus on 28 Oct 2024 showed up as a one-day 50% "crash". NSE's own
