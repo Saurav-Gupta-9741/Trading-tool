@@ -136,6 +136,12 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     if not dec:
         return empty
     last = min(len(cal) - 1, pos[dec[-1]] + every)
+    if "label_end" in oos and pd.to_datetime(oos["label_end"]).notna().any():
+        # never mark the book past the last day any out-of-sample outcome reaches: beyond it lies the locked holdout
+        last = min(last, int(cal.searchsorted(pd.to_datetime(oos["label_end"]).max(), side="right")) - 1)
+    if last <= pos[dec[0]]:
+        return empty
+    dec = [d for d in dec if pos[d] + 1 <= last]
     cal = cal[: last + 1]
     syms = sorted(set(o["symbol"]) & set(p["symbol"]))
     col = {sy: j for j, sy in enumerate(syms)}
@@ -198,6 +204,14 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     return eq, trades, st
 
 
+def periods_per_year(idx, default: float = 252.0) -> float:
+    """Bars per calendar year in a dated index (the NSE mirror has ~240, US data ~252); ``default`` if undated."""
+    if not isinstance(idx, pd.DatetimeIndex) or len(idx) < 2:
+        return default
+    yrs = (idx[-1] - idx[0]).days / 365.25
+    return float((len(idx) - 1) / yrs) if yrs > 0 else default
+
+
 def risk_split(eq: pd.Series, bench: pd.Series) -> dict:
     """How much of the return is extra market risk (beta) and how much is stock picking (alpha, with a t-stat on
     daily residual returns). A CAGR above the index with alpha near zero means the beat came from taking more risk."""
@@ -207,10 +221,11 @@ def risk_split(eq: pd.Series, bench: pd.Series) -> dict:
     if len(d) < 60 or d.iloc[:, 1].var() == 0:
         return {"beta": None, "alpha_per_year": None, "alpha_t": None, "vol": None, "index_vol": None}
     r, m = d.iloc[:, 0], d.iloc[:, 1]
+    ppy = periods_per_year(eq.index)
     beta = float(np.cov(r, m)[0, 1] / m.var())
     res = r - beta * m
-    return {"beta": beta, "alpha_per_year": float(res.mean() * 250), "alpha_t": float(res.mean() / res.std() * np.sqrt(len(res))),
-            "vol": float(r.std() * np.sqrt(250)), "index_vol": float(m.std() * np.sqrt(250))}
+    return {"beta": beta, "alpha_per_year": float(res.mean() * ppy), "alpha_t": float(res.mean() / res.std() * np.sqrt(len(res))),
+            "vol": float(r.std() * np.sqrt(ppy)), "index_vol": float(m.std() * np.sqrt(ppy))}
 
 
 def hedged(eq: pd.Series, bench: pd.Series, lookback: int = 250, fixed_beta: float | None = None) -> dict:
@@ -235,8 +250,9 @@ def hedged(eq: pd.Series, bench: pd.Series, lookback: int = 250, fixed_beta: flo
     curve = (1 + h).cumprod()
     blocks = np.log1p(h).groupby(np.arange(len(h)) // 20).sum()
     t = float(blocks.mean() / blocks.std(ddof=1) * np.sqrt(len(blocks))) if len(blocks) > 2 and blocks.std() > 0 else None
-    vol = float(h.std() * np.sqrt(250))
-    return {"cagr": float(curve.iloc[-1] ** (250 / len(h)) - 1), "vol": vol,
-            "sharpe": float(h.mean() * 250 / vol) if vol > 0 else None, "t": t,
+    ppy = periods_per_year(eq.index)
+    vol = float(h.std() * np.sqrt(ppy))
+    return {"cagr": float(curve.iloc[-1] ** (ppy / len(h)) - 1), "vol": vol,
+            "sharpe": float(h.mean() * ppy / vol) if vol > 0 else None, "t": t,
             "max_dd": float((curve / curve.cummax() - 1).min()), "avg_beta": float(beta.reindex(h.index).mean()),
             "days": int(len(h))}
