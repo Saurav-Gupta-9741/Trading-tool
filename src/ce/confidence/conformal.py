@@ -85,12 +85,16 @@ class PriceRange:
         self.confidence = confidence
         self.scr = None
 
-    def fit(self, X_fit, y_fit, X_cal, y_cal, seed: int = 7) -> "PriceRange":
+    def fit(self, X_fit, y_fit, X_cal, y_cal, seed: int = 7, estimator=None) -> "PriceRange":
+        """``estimator``: an unfitted sklearn-style regressor (e.g. the ``ensemble`` average); None = one LightGBM."""
         import lightgbm as lgb
         from mapie.regression import SplitConformalRegressor
 
-        reg = lgb.LGBMRegressor(n_estimators=200, learning_rate=0.03, num_leaves=15, min_child_samples=300,
-                                verbose=-1, n_jobs=threads(), random_state=seed).fit(X_fit, y_fit)
+        if estimator is None:
+            reg = lgb.LGBMRegressor(n_estimators=200, learning_rate=0.03, num_leaves=15, min_child_samples=300,
+                                    verbose=-1, n_jobs=threads(), random_state=seed).fit(X_fit, y_fit)
+        else:
+            reg = estimator.fit(X_fit, y_fit)
         self.scr = SplitConformalRegressor(estimator=reg, confidence_level=self.confidence, prefit=True)
         self.scr.conformalize(X_cal, y_cal)
         return self
