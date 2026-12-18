@@ -30,6 +30,7 @@ from ce.features.technical import FEATURES
 from ce.labels.triple_barrier import triple_barrier
 from ce.learning.decay import DecayState
 from ce.ledger.ledger import Ledger
+from ce.models import ensemble as ens
 from ce.models import lgbm
 from ce.models.paths import path_check
 from ce.risk.filters import results_blackout
@@ -84,8 +85,9 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
     fit_idx, cal_idx = inner_split(df, df.index.to_numpy(), 12, s.embargo_days, tdays)
     fit, cal = df.loc[fit_idx], df.loc[cal_idx].copy()
     cols = feature_cols(FEATURES, df, s)
-    m_a = lgbm.fit(fit[cols], train_target(fit, s), s.seed)
-    cal["p_primary"] = lgbm.predict(m_a, cal[cols])
+    m_a = ens.fit_primary(fit[cols], train_target(fit, s), s)
+    ens.calibrate_primary(m_a, cal[cols], train_target(cal, s))
+    cal["p_primary"] = ens.predict_primary(m_a, cal[cols])
     cal["candidate"] = (cal.groupby("date")["p_primary"].rank(ascending=False, method="first") <= s.candidates_per_day).to_numpy()
     base = float(fit["label"].mean())
     la = LookalikeIndex().fit(fit, cal["date"].min())
@@ -126,8 +128,8 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
         rules = tune(pool[POOL_COLS], be, s)
         if s.target_precision is None:
             thr_high = be + rules.margin
-    primary = lgbm.fit(df[cols], train_target(df, s), s.seed)
-    pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed)
+    primary = ens.share_calibration(ens.fit_primary(df[cols], train_target(df, s), s), m_a)
+    pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed, ens.make_regressor(s))
     lm = LiveModel(str(df["date"].max().date()), primary, st, pr, thr_low, thr_high, base, rates, cols,
                    float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout,
                    rules.high_frac, rules.low_frac, rules.as_dict(), recal, rules.regime, sp_live, margins, skill)
@@ -231,7 +233,7 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
     today = panel[(panel["date"] == as_of) & panel["in_universe"] & panel["atr"].notna()].copy()
     if today.empty:
         return today
-    today["p_primary"] = lgbm.predict(lm.primary, today[lm.cols])
+    today["p_primary"] = ens.predict_primary(lm.primary, today[lm.cols])
     today["candidate"] = (today["p_primary"].rank(ascending=False, method="first") <= s.candidates_per_day).to_numpy()
     lib = panel[panel["in_universe"] & panel["label"].notna()]
     if not lm.uses_holdout:

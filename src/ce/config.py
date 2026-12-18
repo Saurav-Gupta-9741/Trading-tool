@@ -99,6 +99,12 @@ class Settings:
     event_features: bool = False
     event_window: int = 20
     results_window: int = 63
+    # Model ensembles (models/ensemble.py). A tuple of member names: "lgbm", "catboost", "logit" (L2 linear on the
+    # within-day ranked features); a repeated name gets its own seed (bagging). Empty = today's single LightGBM. When
+    # set, the primary classifier AND the forward-return regressor (fwd_mid: price range, ranked portfolio) become
+    # averages; classifier members are each Platt-calibrated on the fold's calibration block first (never on test rows).
+    ensemble: tuple = ()
+    ensemble_calibrate: bool = True
     ev_filter: bool = False             # HIGH only when the predicted forward return beats cost_round_trip
     skill_min_n: int = 300              # fewest resolved rows before the measurement counts at all
     skill_z: float = 1.645              # one-sided 95% lower bound
