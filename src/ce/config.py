@@ -125,6 +125,7 @@ class Settings:
     rank_every: int = 20              # ranked portfolio: re-rank every this many trading days (fixed a priori)
     rank_model: bool = False          # also fit a ranker on market-relative forward returns; the ranked portfolio uses it
     rank_buffer: float = 2.0          # ranked portfolio: keep a holding while it ranks within top buffer x n (fixed a priori)
+    rank_min_coverage: float = 0.5    # ranked portfolio: skip decision dates with < this share of the median names scored
     rank_regime: bool = False         # ranked portfolio: hold cash while the index is below its 200-day average
     hedge_lookback: int = 250         # days of past returns used to size the market hedge in the market-neutral test
 

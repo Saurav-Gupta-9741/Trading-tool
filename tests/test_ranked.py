@@ -137,3 +137,18 @@ def test_regime_filter_holds_cash_when_index_is_below_its_average():
     eq_on, _, _ = simulate_ranked(oos, prices, s, regime=False)
     assert st_off["risk_off_rebalances"] == st_off["n_rebalances"] and len(tr_off) == 0
     assert eq_off.iloc[-1] == 1000.0 and eq_on.iloc[-1] < 1000.0
+
+
+def test_thin_tail_dates_are_not_decision_dates():
+    # at the end of a research window only a dying stock may still have a scored row: the book must not pile into it
+    days = DAYS
+    px = _prices(["A", "B", "C"])
+    px.loc[(px["symbol"] == "C") & (px["date"] >= days[45]), ["open", "high", "low", "close"]] = 10.0
+    o = _oos({"A": 0.01, "B": 0.02, "C": 0.03})
+    o = o[(o["date"] < days[40]) | (o["symbol"] == "C")]           # only C is scored after day 40
+    s3 = replace(S, rank_n=3)
+    _, tr_on, st_on = simulate_ranked(o, px, s3)
+    _, tr_off, st_off = simulate_ranked(o, px, s3, min_coverage=0.0)
+    assert st_on["thin_dates_skipped"] == 20 and st_off["thin_dates_skipped"] == 0
+    assert st_off["universe_eq"]["total_return"] < st_on["universe_eq"]["total_return"]
+    assert st_on["n_rebalances"] == 2

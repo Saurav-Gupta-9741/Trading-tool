@@ -99,12 +99,16 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
 
 def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fwd_mid", n: int | None = None,
                     every: int | None = None, buffer: float | None = None, cost: float | None = None,
-                    index: pd.Series | pd.DataFrame | None = None, regime: bool | None = None
-                    ) -> tuple[pd.Series, pd.DataFrame, dict]:
+                    index: pd.Series | pd.DataFrame | None = None, regime: bool | None = None,
+                    min_coverage: float | None = None) -> tuple[pd.Series, pd.DataFrame, dict]:
     """Top-n by ``score``, rebalanced every ``every`` trading days with a hold buffer. Returns (daily equity starting
     at s.capital, trades, stats). ``index``: optional benchmark closes (Series by date, or frame with date/close).
     ``regime`` (setting ``rank_regime``): at a rebalance where the oos rows say the index closed below its 200-day
-    average (column idx_above_ma200, known at that close), hold cash instead of stocks until the next rebalance."""
+    average (column idx_above_ma200, known at that close), hold cash instead of stocks until the next rebalance.
+    ``min_coverage`` (setting ``rank_min_coverage``): a date counts as a decision date only if at least this share of
+    the typical (median) number of scored names per date has a score. At the end of the research window only rows
+    whose label resolved early are left (stocks that stopped trading), so without this the whole book would be put
+    into one or two dying stocks; the longer the horizon, the longer that thin tail. Uses counts only, no returns."""
     n = int(n if n is not None else getattr(s, "rank_n", 10))
     every = int(every if every is not None else getattr(s, "rank_every", 20))
     buffer = float(buffer if buffer is not None else getattr(s, "rank_buffer", 2.0))
@@ -122,6 +126,12 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     if o.empty or prices.empty:
         return empty
     o = o.assign(date=pd.to_datetime(o["date"])).groupby(["date", "symbol"], as_index=False)[score].last()
+    cov = float(min_coverage if min_coverage is not None else getattr(s, "rank_min_coverage", 0.0))
+    cnt = o.groupby("date").size()
+    thin = cnt.index[cnt < cov * cnt.median()] if cov > 0 else cnt.index[:0]
+    o = o[~o["date"].isin(thin)]
+    if o.empty:
+        return empty
     p = prices.assign(date=pd.to_datetime(prices["date"]))
     cal = pd.DatetimeIndex(sorted(p["date"].unique()))
     d0 = o["date"].min()
@@ -178,7 +188,7 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
           "n_rebalances": len(dec), "avg_turnover": float(np.mean(turns[1:])) if len(turns) > 1 else None,
           "avg_names_replaced": float(np.mean(repl[1:])) if len(repl) > 1 else None,
           "trades": int(len(trades)), "regime_filter": regime,
-          "risk_off_rebalances": int(sum(d in risk_off for d in dec))}
+          "risk_off_rebalances": int(sum(d in risk_off for d in dec)), "thin_dates_skipped": int(len(thin))}
     u = _stats(ueq, capital)
     st["universe_eq"] = {**u, "avg_turnover": float(np.mean(uturns[1:])) if len(uturns) > 1 else None}
     st["excess_cagr_vs_universe"] = (st["cagr"] - u["cagr"]) if st["cagr"] is not None and u["cagr"] is not None else None
