@@ -157,7 +157,9 @@ class Settings:
     rank_buffer: float = 2.0          # ranked portfolio: keep a holding while it ranks within top buffer x n (fixed a priori)
     rank_min_coverage: float = 0.5    # ranked portfolio: skip decision dates with < this share of the median names scored
     rank_regime: bool = False         # ranked portfolio: hold cash while the index is below its 200-day average
-    rank_blend: str = "mom_12_1"      # ranked portfolio: rank by the average percentile of the score and this column
+    rank_blend: str = "mom_12_1"      # ranked portfolio: rank by the average percentile of the score and these columns
+                                      # ("a,-b*0.5": "-" lower is better, "*w" weight; price factors vol_60, vol_250,
+                                      # beta_250, amihud_250, resmom_12_1 are computed from prices when needed)
                                       # ("" = score alone). 12-1 momentum beat score-alone in both India and the US
                                       # after costs (reports/sig_portfolio_results.md); equal weights, nothing tuned
     hedge_lookback: int = 250         # days of past returns used to size the market hedge in the market-neutral test
