@@ -23,7 +23,11 @@ def fit(X: pd.DataFrame, y: pd.Series, seed: int = 7):
 
 
 def predict(model, X: pd.DataFrame) -> np.ndarray:
-    return model.predict_proba(X)[:, 1]
+    """Primary score in (0, 1): the classifier's probability, or a regressor's prediction (e.g. an expected
+    within-day percentile) clipped into (0, 1) so it can be read the same way downstream."""
+    if hasattr(model, "predict_proba"):
+        return model.predict_proba(X)[:, 1]
+    return np.clip(model.predict(X), 1e-3, 1 - 1e-3)
 
 
 def importance(model, cols) -> pd.Series:
