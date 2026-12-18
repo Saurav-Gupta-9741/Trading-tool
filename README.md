@@ -44,6 +44,40 @@ The original build plan was reviewed first; the changes and the reasons are in [
    drops a check whose live hit rate is credibly 5+ points below its backtest (and restores it if it recovers), and a
    post-mortem on every wrong HIGH signal. All of it is logged in the ledger.
 
+## Other targets and horizons (18 Dec 2026): tried, off by default
+
+The model mostly times the market, so two new targets were tried (plan written before the runs:
+`reports/sig_targets_plan.md`). `train_target=xs_rank` makes the main model learn each stock's rank within the day on
+its forward return divided by its own volatility, so the market's move drops out and sheer volatility is not rewarded;
+its score also ranks the top-10 portfolio. The second variant does the same over 60 days and re-ranks every 60 days
+to cut trading costs. Same years and 0.4% costs; ranges are 95% intervals; "t" is the market-neutral test against the
+equal-weight basket of the same stocks.
+
+| | HIGH hit rate | Average per HIGH | Odds error | Top-10 a year (worst fall) | vs basket a year (t) | Rank correlation |
+|---|---|---|---|---|---|---|
+| India now | 37.1% (33.1-41.3) | -0.06R | 2.3 pts | 8.1% (-43%) | -1.6% (-0.4) | 0.044 |
+| India, 20-day rank target | 36.5% (29.6-42.2) | -0.07R | 2.8 pts | 11.9% (-30%) | +2.2% (0.3) | 0.050 |
+| India, 60-day rank target | 32.0% (26.5-42.2) | -0.21R | 4.2 pts | 8.8% (-31%) | -0.3% (-0.4) | 0.069* |
+| US now | 35.8% (32.1-39.6) | -0.09R | 3.4 pts | 21.9% (-45%) | +4.7% (1.0) | 0.020 |
+| US, 20-day rank target | 36.9% (32.9-40.7) | -0.05R | 2.8 pts | 18.5% (-39%) | +1.4% (0.0) | 0.009 |
+| US, 60-day rank target | 43.2% (23.7-50.5), 190 signals | +0.18R | 3.5 pts | 15.6% (-38%) | -0.6% (-0.4) | -0.005* |
+
+\* over 60 days, so not directly comparable with the 20-day figures. A 60-day time limit also lets more trades
+reach the target, so its hit rate is not like-for-like either.
+
+Neither passes the bar (better in both markets, after costs, beyond chance). The 20-day rank target took the India top
+10 from trailing the basket to beating it, with a smaller worst fall and market sensitivity down from 1.15 to 1.0,
+but the gain is well inside luck (t 0.3), and in the US it did worse than now against the basket. HIGH signals barely
+changed. The 60-day version was worse in India and no better in the US. Both stay off (`train_target="barrier"`).
+A lead for a later round, found after the fact and not tested as a plan: the 60-day score re-ranked every 20 days
+gave 11.0% in India and 21.7% in the US (worst falls -33% and -34%, market sensitivity 1.0 and 0.7).
+
+Two fixes from this round are on for everyone. The embargo between training and test is now at least one full label
+horizon (`walkforward.effective_embargo`), so a longer horizon cannot leak. And the ranked portfolio skips decision
+dates where only a few stocks still have a score (`rank_min_coverage`): at the very end of the research window only
+stocks that stopped trading are left, and the book was being put into one or two dying stocks (with 60-day labels
+this cost the India basket about 6 points a year). Earlier results are unchanged by it.
+
 ## Data fix (17 Dec 2026): splits and bonuses left in the India prices
 
 While drawing the charts, Reliance's 1:1 bonus on 28 Oct 2024 showed up as a one-day 50% "crash". NSE's own

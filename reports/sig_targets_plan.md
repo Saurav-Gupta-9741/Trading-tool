@@ -32,3 +32,13 @@ not like-for-like with the 20-day baseline; avg R per trade and the ranked portf
 Default on only if a variant improves BOTH India and the US after costs: ranked top-10 vs equal-weight basket (excess
 and market-neutral t), and either HIGH hit rate or avg R, by more than noise (outside the baseline's bootstrap CI or
 t > 2). Also reported: odds error (ECE), worst fall, daily rank IC of the ranking score vs the realised forward return.
+
+## Results (added after the runs; see README "Other targets and horizons")
+Ranked top-10 a year vs equal-weight basket (market-neutral t), HIGH hit / avg R:
+- India base 8.1% vs 9.7% (t -0.4); 37.1%, -0.06R. A (st_xs20_in) 11.9% vs 9.7% (t 0.3); 36.5%, -0.07R.
+  B (st_xs60_in) 8.8% vs 9.1% (t -0.4); 32.0%, -0.21R.
+- US base 21.9% vs 17.2% (t 1.0); 35.8%, -0.09R. A (st_xs20_us) 18.5% vs 17.2% (t 0.0); 36.9%, -0.05R.
+  B (st_xs60_us) 15.6% vs 16.2% (t -0.4); 43.2% on 190 signals, +0.18R (CI -0.52..+0.47).
+Verdict: neither variant improves both markets beyond noise. Both stay off.
+Found during the runs: the ranked portfolio put the whole book into the few dying stocks left at the end of the
+research window (worse with a 60-day horizon); fixed with `rank_min_coverage` and st_xs60_in's ranked block recomputed.
