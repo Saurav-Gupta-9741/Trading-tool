@@ -61,12 +61,20 @@ class Recalibrator:
 
 
 def resolved_before(df: pd.DataFrame, cutoff: pd.Timestamp, tdays: pd.DatetimeIndex, horizon: int) -> pd.DataFrame:
-    """Rows whose outcome was known before ``cutoff``: entry at t+1 plus up to ``horizon`` days must end earlier."""
+    """Rows whose outcome was known before ``cutoff``: entry at t+1 plus up to ``horizon`` days must end earlier.
+
+    ``horizon`` is counted on the market calendar ``tdays``; a stock with missing bars (halt, suspension, missing
+    file) needs more market days to finish its window, so when the frame carries ``label_end`` (the row's own last
+    outcome day) that must be before ``cutoff`` too."""
     if df is None or df.empty:
         return df.iloc[0:0] if df is not None else pd.DataFrame(columns=POOL_COLS)
     pos = tdays.searchsorted(pd.DatetimeIndex(df["date"]))
     cut = tdays.searchsorted(cutoff)
-    return df[(pos + horizon + 1) < cut]
+    ok = (pos + horizon + 1) < cut
+    if "label_end" in df:
+        le = pd.to_datetime(df["label_end"]).to_numpy("datetime64[ns]")
+        ok &= ~(le >= np.datetime64(pd.Timestamp(cutoff), "ns"))   # NaT (unknown end): keep the calendar rule
+    return df[ok]
 
 
 def lcb(r: np.ndarray, z: float = 1.0, day: np.ndarray | None = None, block: int | None = None) -> float:
