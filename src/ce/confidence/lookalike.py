@@ -15,12 +15,16 @@ EMB_FEATURES = ["ret_5", "ret_20", "ret_60", "vol_20", "vol_ratio", "rsi_14", "d
 
 def add_shape(feats: pd.DataFrame) -> pd.DataFrame:
     """Shape of the last 60 candles: log(close_{t-k}/close_t) scaled by 20-day vol. Past-only shifts."""
-    f = feats.sort_values(["symbol", "date"]).copy()
+    order = feats[["symbol", "date"]].reset_index(drop=True).sort_values(["symbol", "date"]).index.to_numpy()
+    # already in (symbol, date) order (as build_features returns it): add the columns to a shallow copy (pandas
+    # copy-on-write keeps the caller's frame unchanged) instead of copying the whole frame
+    f = feats.copy(deep=False) if np.array_equal(order, np.arange(len(feats))) else feats.take(order)
     lc = np.log(f["close"])
     g = lc.groupby(f["symbol"])
     scale = (f["vol_20"] * np.sqrt(20)).replace(0, np.nan)
-    for k in SHAPE_LAGS:
-        f[f"shape_{k}"] = (g.shift(k) - lc) / scale
+    new = {f"shape_{k}": (g.shift(k) - lc) / scale for k in SHAPE_LAGS}
+    for c, v in new.items():
+        f[c] = v
     return f
 
 

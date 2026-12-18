@@ -8,6 +8,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from ce.features.xsrank import DateRanker, StockBlocks
+
 FEATURES = [
     "ret_1", "ret_5", "ret_20", "ret_60", "ret_120", "vol_20", "vol_ratio", "atr_pct", "rsi_14", "dist_ma50",
     "dist_ma200", "dist_hi252", "volume_z", "deliv_z", "rs_index_20", "rs_index_60", "rs_sector_60",
@@ -64,31 +66,60 @@ def market_features(index: pd.DataFrame, macro: pd.DataFrame | None) -> pd.DataF
 
 
 def stock_features(g: pd.DataFrame, atr_window: int = 14) -> pd.DataFrame:
-    g = g.sort_values("date").copy()
-    lc = np.log(g["close"])
-    r1 = lc.diff()
-    f = pd.DataFrame({"date": g["date"].values, "symbol": g["symbol"].values}, index=g.index)
-    for k in (1, 5, 20, 60, 120):
-        f[f"ret_{k}"] = lc.diff(k)
-    f["vol_20"] = r1.rolling(20, min_periods=20).std()
-    f["vol_ratio"] = f["vol_20"] / r1.rolling(120, min_periods=120).std()
-    a = atr(g, atr_window)
-    f["atr"] = a
-    f["atr_pct"] = a / g["close"]
-    f["rsi_14"] = rsi(g["close"])
-    f["dist_ma50"] = g["close"] / g["close"].rolling(50, min_periods=50).mean() - 1
-    f["dist_ma200"] = g["close"] / g["close"].rolling(200, min_periods=200).mean() - 1
-    f["dist_hi252"] = g["close"] / g["high"].rolling(252, min_periods=252).max() - 1
-    lv = np.log(g["volume"].clip(lower=1))
-    f["volume_z"] = (lv - lv.rolling(60, min_periods=60).mean()) / lv.rolling(60, min_periods=60).std()
-    if "delivery_pct" in g and g["delivery_pct"].notna().any():
-        d = g["delivery_pct"]
-        f["deliv_z"] = (d - d.rolling(60, min_periods=60).mean()) / d.rolling(60, min_periods=60).std()
-    else:
-        f["deliv_z"] = np.nan
-    f["gap_1"] = np.log(g["open"] / g["close"].shift(1))
-    f["close"] = g["close"].values
+    """Per-stock features of one stock's bars (any order; sorted by date here)."""
+    g = g.sort_values("date")
+    f = _stock_features_sorted(g.reset_index(drop=True), atr_window)
+    f.index = g.index
     return f
+
+
+def _ewm_mean(x: pd.Series, blocks: StockBlocks, n: int) -> np.ndarray:
+    """``ewm(alpha=1/n, adjust=False, min_periods=n).mean()`` run stock by stock."""
+    r = x.groupby(blocks.codes, sort=True).ewm(alpha=1 / n, adjust=False, min_periods=n).mean()
+    return r.to_numpy(float)          # groups come out in block order, rows by position: the frame's own order
+
+
+def _stock_features_sorted(g: pd.DataFrame, atr_window: int = 14) -> pd.DataFrame:
+    """Per-stock features of a frame sorted by (symbol, date) with a default index, all stocks at once. Every
+    window, shift and smoothing restarts at each stock's first row, so the numbers equal running each stock alone."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return _stock_features_body(g, atr_window)
+
+
+def _stock_features_body(g: pd.DataFrame, atr_window: int) -> pd.DataFrame:
+    b = StockBlocks(g["symbol"])
+    close = g["close"].to_numpy(float)
+    lc = np.log(close)
+    r1 = b.diff(lc, 1)
+    cols: dict = {"date": g["date"].values, "symbol": g["symbol"].values}
+    for k in (1, 5, 20, 60, 120):
+        cols[f"ret_{k}"] = r1 if k == 1 else b.diff(lc, k)
+    cols["vol_20"] = b.rolling(r1, 20).std().to_numpy()
+    cols["vol_ratio"] = cols["vol_20"] / b.rolling(r1, 120).std().to_numpy()
+    hi, lo = g["high"].to_numpy(float), g["low"].to_numpy(float)
+    pc = b.shift(close, 1)
+    tr = pd.DataFrame({"a": hi - lo, "b": np.abs(hi - pc), "c": np.abs(lo - pc)}).max(axis=1).to_numpy()
+    a = b.rolling(tr, atr_window).mean().to_numpy()
+    cols["atr"] = a
+    cols["atr_pct"] = a / close
+    d = pd.Series(b.diff(close, 1))
+    up = _ewm_mean(d.clip(lower=0), b, 14)
+    dn = pd.Series(_ewm_mean(-d.clip(upper=0), b, 14))
+    cols["rsi_14"] = (100 - 100 / (1 + up / dn.replace(0, np.nan))).to_numpy()
+    cols["dist_ma50"] = close / b.rolling(close, 50).mean().to_numpy() - 1
+    cols["dist_ma200"] = close / b.rolling(close, 200).mean().to_numpy() - 1
+    cols["dist_hi252"] = close / b.rolling(hi, 252).max().to_numpy() - 1
+    lv = np.log(g["volume"].clip(lower=1)).to_numpy(float)
+    cols["volume_z"] = (lv - b.rolling(lv, 60).mean().to_numpy()) / b.rolling(lv, 60).std().to_numpy()
+    if "delivery_pct" in g:
+        # a stock with no delivery data at all gets NaN, as do the first 59 rows of any stock (60-row window)
+        dv = g["delivery_pct"].to_numpy(float)
+        cols["deliv_z"] = (dv - b.rolling(dv, 60).mean().to_numpy()) / b.rolling(dv, 60).std().to_numpy()
+    else:
+        cols["deliv_z"] = np.full(len(g), np.nan)
+    cols["gap_1"] = np.log(g["open"].to_numpy(float) / pc)
+    cols["close"] = g["close"].values
+    return pd.DataFrame(cols, index=g.index)
 
 
 def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFrame | None = None,
@@ -96,8 +127,9 @@ def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFram
                    atr_window: int = 14, event_features: bool = False,
                    results_calendar: pd.DataFrame | None = None, event_window: int = 20,
                    results_window: int = 63) -> pd.DataFrame:
-    parts = [stock_features(g, atr_window) for _, g in prices.groupby("symbol", sort=False)]
-    f = pd.concat(parts, ignore_index=True)
+    # rows sorted by (symbol, date) once: per-stock windows run over all stocks in one pass, and the frame is
+    # already in the order it is returned in
+    f = _stock_features_sorted(prices.sort_values(["symbol", "date"]).reset_index(drop=True), atr_window)
     m = market_features(index, macro)
     f = f.merge(m, on="date", how="left")
     f["rs_index_20"] = f["ret_20"] - f["idx_ret_20"]
@@ -114,11 +146,16 @@ def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFram
             f["rs_sector_60"] = f["ret_60"] - f["sec_ret_60"]
             f = f.drop(columns="sec_ret_60")
     # cross-sectional ranks use only same-day values
-    f["xs_rank_20"] = f.groupby("date")["ret_20"].rank(pct=True)
-    f["xs_rank_60"] = f.groupby("date")["ret_60"].rank(pct=True)
+    ranker = DateRanker(f["date"])
+    f["xs_rank_20"] = ranker.rank_series(f["ret_20"])
+    f["xs_rank_60"] = ranker.rank_series(f["ret_60"])
     from ce.features.relative import add_relative
-    f = add_relative(f)
+    f = add_relative(f, ranker)
     if event_features:
         from ce.features.events import add_event_features
         f = add_event_features(f, results_calendar, event_window, results_window)
-    return f.sort_values(["symbol", "date"]).reset_index(drop=True)
+    # the rows are normally in (symbol, date) order already: sort only the two keys to check, and move the whole
+    # frame only if they are not
+    order = f[["symbol", "date"]].reset_index(drop=True).sort_values(["symbol", "date"]).index.to_numpy()
+    f = f.reset_index(drop=True)
+    return f if np.array_equal(order, np.arange(len(f))) else f.take(order).reset_index(drop=True)

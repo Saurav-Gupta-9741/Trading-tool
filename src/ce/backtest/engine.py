@@ -23,10 +23,11 @@ from ce.confidence.scoring import STACK_COLS, Stacker, logit, thresholds
 from ce.data.clean import point_in_time_universe
 from ce.features.relative import feature_cols, train_target
 from ce.features.technical import FEATURES, build_features
+from ce.features.xsrank import StockBlocks
 from ce.labels.triple_barrier import label_panel
 from ce.learning.decay import DecayState
 from ce.models import lgbm
-from ce.models.paths import path_check
+from ce.models.paths import path_prob, relative_bars
 
 log = logging.getLogger(__name__)
 VOTING = ["paths", "lookalike", "llm_judge", "smart_money", "cross_market"]
@@ -59,24 +60,24 @@ def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max
     has_vol = "volume" in prices
     cols = ["symbol", "date", "open", "close"] + (["volume"] if has_vol else [])
     p = prices[cols].sort_values(["symbol", "date"]).reset_index(drop=True)
-    by = p.groupby("symbol")
-    pc = by["close"].shift(1)
+    b = StockBlocks(p["symbol"])        # per-stock shifts and windows over the sorted rows, all stocks at once
+    pc = pd.Series(b.shift(p["close"], 1))
     jump = np.log(p["open"] / pc)
     big = (jump.abs() > max_gap).to_numpy()
     if has_vol:
         tv = p["close"] * p["volume"]
-        base_v = by["volume"].transform(lambda v: v.rolling(20, min_periods=5).median().shift(1))
-        base_tv = tv.groupby(p["symbol"]).transform(lambda v: v.rolling(20, min_periods=5).median().shift(1))
+        base_v = b.shift(b.rolling(p["volume"], 20, 5).median().to_numpy(), 1)
+        base_tv = b.shift(b.rolling(tv, 20, 5).median().to_numpy(), 1)
         # share-count-neutral reaction: the smaller of the volume and traded-value multiples on that day. The
         # traded-value test only matters for a jump the size of a split or bonus (a missed share-count change moves
         # volume but not value); after a far bigger fall value cannot rise, so there volume alone decides.
         from ce.data.clean import COMMON_RATIOS
         split_like = (np.abs(np.abs(jump.to_numpy())[:, None] - np.log(COMMON_RATIOS)[None, :]) < 0.05).any(1)
         # each multiple is read on the gap day or the next; the gap day's size decides which test applies to both
-        vm = p["volume"] / base_v
-        both = pd.Series(np.minimum(vm, tv / base_tv), index=p.index)
-        vm2 = np.fmax(vm.to_numpy(), vm.groupby(p["symbol"]).shift(-1).to_numpy())
-        both2 = np.fmax(both.to_numpy(), both.groupby(p["symbol"]).shift(-1).to_numpy())
+        vm = p["volume"].to_numpy(float) / base_v
+        both = np.minimum(vm, tv.to_numpy(float) / base_tv)
+        vm2 = np.fmax(vm, b.shift(vm, -1))
+        both2 = np.fmax(both, b.shift(both, -1))
         react = np.where(split_like, both2, vm2)
     sym = p["symbol"].to_numpy()
     close = p["close"].to_numpy(float)
@@ -97,26 +98,48 @@ def drop_bad_windows(prices: pd.DataFrame, labs: pd.DataFrame, horizon: int, max
             if has_vol and k == j and j + 1 < len(p) and sym[j + 1] == sym[j]:
                 last = j + 1                                # the volume test also reads the next day
             known[j] = day[last]
-    s_known = pd.Series(np.where(gap, known, np.inf))
-    grp = p["symbol"]
-    # a row's trade spans days t+1..t+horizon: look forward over that window (earliest verdict among its bad jumps)
-    fwd = (s_known[::-1].groupby(grp[::-1]).rolling(horizon, min_periods=1).min()
-           .reset_index(level=0, drop=True).sort_index())
-    when = fwd.groupby(grp).shift(-1).fillna(np.inf).to_numpy()
+    s_known = np.where(gap, known, np.inf)
+    # a row's trade spans days t+1..t+horizon: look forward over that window (earliest verdict among its bad jumps).
+    # Rolling windows read inf as missing (NaN), hence the fillna(inf) after each.
+    rb = StockBlocks(sym[::-1])
+    fwd = rb.rolling(s_known[::-1], horizon, 1).min().to_numpy()[::-1]
+    when = b.shift(fwd, -1)
+    when = np.where(np.isnan(when), np.inf, when)
     if atr_window:
         # a jump inside the ATR window behind a decision makes its stop and target the wrong size: skip those too
-        back = s_known.groupby(grp).rolling(atr_window, min_periods=1).min().reset_index(level=0, drop=True)
-        when = np.minimum(when, back.sort_index().fillna(np.inf).to_numpy())   # rolling turns inf into NaN
+        back = b.rolling(s_known, atr_window, 1).min().to_numpy()
+        when = np.minimum(when, np.where(np.isnan(back), np.inf, back))
     idx = pd.MultiIndex.from_frame(p[["symbol", "date"]])
     when = pd.Series(when, index=idx).reindex(pd.MultiIndex.from_frame(labs[["symbol", "date"]])).to_numpy()
     bad = np.isfinite(when)
-    out = labs.copy()
+    out = labs.copy(deep=False)     # copy-on-write: the caller's frame is left as it was
     out["bad_window"] = bad
     out["bad_known"] = pd.to_datetime(np.where(bad, when, np.nan), unit="D")
     return out
 
 
-def build_panel(data: dict, s: Settings) -> pd.DataFrame:
+def _left_join(left: pd.DataFrame, right: pd.DataFrame, on: list[str]) -> pd.DataFrame:
+    """``left.merge(right, on=on, how="left")`` without copying ``left``'s columns: when every left row finds
+    exactly one right row (as for the panel's feature, label and universe frames, one row per stock-day each) the
+    right columns are taken into place and set beside the left ones; anything else goes to ``merge``."""
+    extra = [c for c in right.columns if c not in on]
+    if (any(c in left.columns for c in extra) or any(left[k].dtype != right[k].dtype for k in on)
+            or not len(left) or not len(right)):
+        return left.merge(right, on=on, how="left")
+    ri = pd.MultiIndex.from_frame(right[on])
+    if not ri.is_unique:
+        return left.merge(right, on=on, how="left")
+    pos = ri.get_indexer(pd.MultiIndex.from_frame(left[on]))
+    if (pos < 0).any():
+        return left.merge(right, on=on, how="left")
+    taken = right[extra].take(pos).reset_index(drop=True)
+    return pd.concat([left.reset_index(drop=True), taken], axis=1)
+
+
+def build_panel(data: dict, s: Settings, universe_only: bool = False) -> pd.DataFrame:
+    """Features, labels and universe flag for every stock-day. ``universe_only``: return only the rows inside the
+    point-in-time universe (all a backtest uses); every feature is still computed on all rows first, so the kept
+    rows hold exactly the values the full panel has, but labels are worked out only for them and memory stays low."""
     prices = data["prices"]
     feats = build_features(prices, data["index"], data.get("macro"), data.get("sectors"), data.get("meta"),
                            s.atr_window, event_features=getattr(s, "event_features", False),
@@ -124,6 +147,10 @@ def build_panel(data: dict, s: Settings) -> pd.DataFrame:
                            event_window=getattr(s, "event_window", 20),
                            results_window=getattr(s, "results_window", 63))
     feats = add_shape(feats)
+    uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history)
+    if universe_only:
+        keep = _left_join(feats[["symbol", "date"]], uni, ["symbol", "date"])["in_universe"]
+        feats = feats[keep.fillna(False).astype(bool).to_numpy()].reset_index(drop=True)
     labs = label_panel(prices, feats, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip,
                        lock_aware=s.label_lock_aware, lock_frac=getattr(s, "lock_range_frac", None))
     labs = drop_bad_windows(prices, labs, s.horizon, s.max_overnight_gap, s.atr_window, s.gap_revert_days,
@@ -134,8 +161,7 @@ def build_panel(data: dict, s: Settings) -> pd.DataFrame:
         if c in labs:
             labs[f"{c}_raw"] = labs[c]
             labs.loc[labs["bad_window"].to_numpy(bool), c] = np.nan
-    uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history)
-    df = feats.merge(labs, on=["symbol", "date"], how="left").merge(uni, on=["symbol", "date"], how="left")
+    df = _left_join(_left_join(feats, labs, ["symbol", "date"]), uni, ["symbol", "date"])
     df["in_universe"] = df["in_universe"].fillna(False).astype(bool)
     return df
 
@@ -152,11 +178,18 @@ class RunResult:
 
 
 class PathCache:
+    """Path-check odds per (symbol, decision date), drawn once. Each stock's relative bars (and their logs) are
+    worked out once for its whole history and sliced per decision, instead of per call; same numbers."""
+
+    LOOKBACK = 250       # bars before the decision that path_check reads (its default)
+
     def __init__(self, prices: pd.DataFrame, s: Settings):
         self.s = s
         self.arr = {}
         for sym, g in prices.sort_values("date").groupby("symbol", sort=False):
-            self.arr[sym] = (pd.DatetimeIndex(g["date"]), *(g[k].to_numpy(float) for k in ("open", "high", "low", "close")))
+            o, h, l, c = (g[k].to_numpy(float) for k in ("open", "high", "low", "close"))
+            rel = relative_bars(o, h, l, c)
+            self.arr[sym] = (g["date"].to_numpy(), c, rel, np.log(rel), np.log(rel[:, 3]))
         self.cache: dict = {}
         self.paths_drawn = 0
 
@@ -164,11 +197,15 @@ class PathCache:
         key = (sym, date)
         if key in self.cache:
             return self.cache[key]
-        d, o, h, l, c = self.arr[sym]
-        i = d.searchsorted(date, side="right")  # bars up to and including the decision date
+        d, c, rel, log_rel, log_ret = self.arr[sym]
+        i = int(np.searchsorted(d, np.datetime64(date), side="right"))  # bars up to and including the decision date
         rng = np.random.default_rng(zlib.crc32(f"{sym}|{date}".encode()))
-        p, n = path_check(o[:i], h[:i], l[:i], c[:i], atr_t, self.s.horizon, self.s.target_atr, self.s.stop_atr,
-                          decision, rng, self.s.paths_initial, self.s.paths_max)
+        s0 = max(0, i - (self.LOOKBACK + 1))                   # first of the bars path_check would read
+        if i - s0 < 60 or not np.isfinite(atr_t):
+            p, n = np.nan, 0
+        else:
+            p, n = path_prob(rel[s0:i - 1], log_rel[s0:i - 1], log_ret[s0:i - 1], c[i - 1], atr_t, self.s.horizon,
+                             self.s.target_atr, self.s.stop_atr, decision, rng, self.s.paths_initial, self.s.paths_max)
         self.paths_drawn += n
         self.cache[key] = p
         return p
@@ -218,8 +255,13 @@ def measure_skill(past_all, cal, cal_prob, test_start, tdays, s: Settings):
 def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: int | None = None,
         test_from: pd.Timestamp | None = None) -> RunResult:
     t0 = time.time()
-    df = panel if panel is not None else build_panel(data, s)
-    h_start = holdout_start(df["date"], s.holdout_months)
+    if panel is None:
+        # the panel's dates are the price file's dates; only universe rows are kept from here on anyway
+        h_start = holdout_start(data["prices"]["date"], s.holdout_months)
+        df = build_panel(data, s, universe_only=True)
+    else:
+        df = panel
+        h_start = holdout_start(df["date"], s.holdout_months)
     # out-of-sample rows are kept and scored on their raw outcomes: whether a window holds a bad print is judged
     # from prices after the decision, so it may only drop past (training / calibration) rows, per fold, below
     lab = df["label_raw"] if "label_raw" in df else df["label"]

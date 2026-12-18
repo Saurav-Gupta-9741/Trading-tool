@@ -125,9 +125,10 @@ def point_in_time_universe(prices: pd.DataFrame, size: int, window: int, min_his
     Returns long frame (date, symbol, in_universe).
     """
     df = prices[["date", "symbol", "traded_value"]].sort_values(["symbol", "date"]).copy()
-    g = df.groupby("symbol")["traded_value"]
-    df["liq"] = g.transform(lambda s: s.rolling(window, min_periods=window).mean())
-    df["age"] = df.groupby("symbol").cumcount() + 1
+    from ce.features.xsrank import StockBlocks
+    b = StockBlocks(df["symbol"])           # rows are sorted by (symbol, date): per-stock windows in one pass
+    df["liq"] = b.rolling(df["traded_value"], window).mean().to_numpy()
+    df["age"] = b.pos + 1
     df.loc[df["age"] < min_history, "liq"] = np.nan
     df["rank"] = df.groupby("date")["liq"].rank(ascending=False, method="first")
     df["in_universe"] = df["rank"] <= size

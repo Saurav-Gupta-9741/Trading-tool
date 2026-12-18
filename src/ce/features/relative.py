@@ -17,22 +17,34 @@ EXTRA = ["res_1", "res_5", "mom_12_1", "mom_12_1_rank", "res_1_rank", "res_5_ran
 XS_FEATURES = [f"{c}_xr" for c in RANKED] + EXTRA
 
 
-def add_relative(df: pd.DataFrame) -> pd.DataFrame:
+def add_relative(df: pd.DataFrame, ranker=None) -> pd.DataFrame:
     """Add residual (net-of-index) reversal, 12-1 momentum and within-date ranks. Needs columns date, symbol, close,
-    ret_1, ret_5 and idx_ret_1, idx_ret_5 (if the index ones are missing, the residual equals the raw return)."""
-    df = df.copy()
+    ret_1, ret_5 and idx_ret_1, idx_ret_5 (if the index ones are missing, the residual equals the raw return).
+    ``ranker``: a ``DateRanker`` already built on ``df["date"]`` (built here if None)."""
+    df = df.copy(deep=False)     # copy-on-write: new columns never reach the caller's frame
     for k in (1, 5):
         idx = df[f"idx_ret_{k}"] if f"idx_ret_{k}" in df else 0.0
         df[f"res_{k}"] = df[f"ret_{k}"] - idx
     lc = np.log(df["close"].astype(float))
     g = lc.groupby(df["symbol"])
     df["mom_12_1"] = g.shift(21) - g.shift(252)   # 12-month return skipping the latest month
-    by = df.groupby("date")
+    from ce.features.xsrank import DateRanker
+    ranker = DateRanker(df["date"]) if ranker is None else ranker
+    by = df.groupby("date") if not ranker.ok else None
+
+    def rank(c):
+        if by is None and (pd.api.types.is_float_dtype(df[c].dtype) or pd.api.types.is_integer_dtype(df[c].dtype)):
+            return ranker.rank_series(df[c])
+        return (by if by is not None else df.groupby("date"))[c].rank(pct=True)
+
+    new = {}
     for c in RANKED:
         if c in df:
-            df[f"{c}_xr"] = by[c].rank(pct=True)
+            new[f"{c}_xr"] = rank(c)
     for c in ("mom_12_1", "res_1", "res_5"):
-        df[f"{c}_rank"] = by[c].rank(pct=True)
+        new[f"{c}_rank"] = rank(c)
+    for k, v in new.items():
+        df[k] = v
     return df
 
 

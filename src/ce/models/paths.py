@@ -18,18 +18,21 @@ def relative_bars(o, h, l, c):
 
 
 def sample_paths(rel: np.ndarray, n: int, horizon: int, rng: np.random.Generator, block: int = 5,
-                 vol_scale: float = 1.0) -> np.ndarray:
-    """Return (n, horizon, 4) relative bars. Blocks keep short-range volatility clustering."""
+                 vol_scale: float = 1.0, log_rel: np.ndarray | None = None) -> np.ndarray:
+    """Return (n, horizon, 4) relative bars. Blocks keep short-range volatility clustering. ``log_rel``: ``np.log(rel)``
+    if already at hand (the log of each drawn bar is then looked up instead of recomputed; same numbers)."""
     m = len(rel)
     nb = int(np.ceil(horizon / block))
     starts = rng.integers(0, max(m - block, 1), size=(n, nb))
-    idx = (starts[..., None] + np.arange(block)).reshape(n, -1)[:, :horizon]
-    bars = rel[np.clip(idx, 0, m - 1)]
+    idx = np.clip((starts[..., None] + np.arange(block)).reshape(n, -1)[:, :horizon], 0, m - 1)
     if vol_scale != 1.0:
-        lb = np.log(bars)
+        lb = log_rel[idx] if log_rel is not None else np.log(rel[idx])
         mu = lb[..., 3:4].mean()
-        bars = np.exp((lb - mu) * vol_scale + mu)
-    return bars
+        lb -= mu                     # exp((lb - mu) * vol_scale + mu), computed in place in the same order
+        lb *= vol_scale
+        lb += mu
+        return np.exp(lb, out=lb)
+    return rel[idx]
 
 
 def path_check(o, h, l, c, atr_t: float, horizon: int, target_atr: float, stop_atr: float, decision: float,
@@ -39,16 +42,24 @@ def path_check(o, h, l, c, atr_t: float, horizon: int, target_atr: float, stop_a
     if len(c) < 60 or not np.isfinite(atr_t):
         return np.nan, 0
     rel = relative_bars(o, h, l, c)
-    lr = np.log(rel[:, 3])
+    return path_prob(rel, np.log(rel), np.log(rel[:, 3]), c[-1], atr_t, horizon, target_atr, stop_atr, decision,
+                     rng, n0, n_max)
+
+
+def path_prob(rel, log_rel, log_ret, last_close, atr_t, horizon, target_atr, stop_atr, decision, rng, n0=200,
+              n_max=1000) -> tuple[float, int]:
+    """``path_check`` from the stock's relative bars (``relative_bars`` of its last lookback+1 bars, at least 60),
+    their logs and the log close-to-close returns (``np.log(rel[:, 3])``), and the decision day's close."""
+    lr = log_ret
     recent, longer = lr[-20:].std(), lr.std()
     scale = float(np.clip(recent / longer, 0.5, 2.0)) if longer > 0 else 1.0
     hits, n = [], 0
     step = n0
     while n < n_max:
-        bars = sample_paths(rel, step, horizon, rng, vol_scale=scale)
+        bars = sample_paths(rel, step, horizon, rng, vol_scale=scale, log_rel=log_rel)
         entry = bars[:, 0, 0]  # open of t+1 relative to close_t
-        up = 1 + target_atr * (atr_t / c[-1]) / entry
-        dn = 1 - stop_atr * (atr_t / c[-1]) / entry
+        up = 1 + target_atr * (atr_t / last_close) / entry
+        dn = 1 - stop_atr * (atr_t / last_close) / entry
         # express barriers relative to entry
         res = _barrier_from_entry(bars, up, dn)
         hits.append(res)
@@ -64,7 +75,9 @@ def path_check(o, h, l, c, atr_t: float, horizon: int, target_atr: float, stop_a
 def _barrier_from_entry(bars, up_mult, dn_mult):
     n, H, _ = bars.shape
     closes = np.cumprod(bars[:, :, 3], axis=1)
-    prev = np.concatenate([np.ones((n, 1)), closes[:, :-1]], axis=1)
+    prev = np.empty((n, H))
+    prev[:, 0] = 1.0
+    prev[:, 1:] = closes[:, :-1]
     o, h, l = bars[:, :, 0] * prev, bars[:, :, 1] * prev, bars[:, :, 2] * prev
     entry = o[:, 0]
     up, dn = (entry * up_mult)[:, None], (entry * dn_mult)[:, None]
@@ -72,7 +85,9 @@ def _barrier_from_entry(bars, up_mult, dn_mult):
     hit_up = h >= up
     hit_dn[:, 1:] |= o[:, 1:] <= dn
     hit_up[:, 1:] |= o[:, 1:] >= up
+    rows = np.arange(n)
     big = H + 1
-    t_dn = np.where(hit_dn.any(1), hit_dn.argmax(1), big)
-    t_up = np.where(hit_up.any(1), hit_up.argmax(1), big)
+    a_dn, a_up = hit_dn.argmax(1), hit_up.argmax(1)        # first day hit (0 if never: checked next)
+    t_dn = np.where(hit_dn[rows, a_dn], a_dn, big)
+    t_up = np.where(hit_up[rows, a_up], a_up, big)
     return ((t_up < t_dn) & (t_up < big)).astype(float)
