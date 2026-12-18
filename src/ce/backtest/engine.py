@@ -31,6 +31,9 @@ from ce.models.paths import path_prob, relative_bars
 
 log = logging.getLogger(__name__)
 VOTING = ["paths", "lookalike", "llm_judge", "smart_money", "cross_market"]
+# out-of-sample history kept between folds: the tuning pool plus each row's own outcome end, so resolved_before can
+# tell when a stock with missing bars really finished its window
+HISTORY_COLS = POOL_COLS + ["label_end"]
 
 
 OUTCOMES = ("label", "r_mult", "ret_net", "fwd_ret")
@@ -376,7 +379,7 @@ def run(data: dict, s: Settings, panel: pd.DataFrame | None = None, max_folds: i
             test.loc[(test["level"] == "HIGH") & ~(test["fwd_mid"] > s.cost_round_trip), "level"] = "NO TRADE"
         test["fold"] = f.k
         out.append(test)
-        history.append(test[POOL_COLS])
+        history.append(test[HISTORY_COLS])
         prev_test = test
         finfo.append({"fold": f.k, "test_start": str(f.test_start.date()), "test_end": str(f.test_end.date()),
                       "n_train": len(train), "n_test": len(test), "base_rate": base, "thr_low": thr_low,
