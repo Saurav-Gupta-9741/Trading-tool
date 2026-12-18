@@ -102,6 +102,25 @@ class Settings:
     event_features: bool = False
     event_window: int = 20
     results_window: int = 63
+    # Peer-group relative strength and market breadth (features/sector.py). Peers are learned every peer_every days
+    # from the peer_k most correlated of the peer_pool most traded stocks (residual returns over peer_lookback days),
+    # because the India sector map is today's Nifty 100 and would leak future index membership. peer_source "map"
+    # uses the static meta sector instead. Breadth is measured over the breadth_pool most traded stocks each day.
+    # Tested 18 Dec 2026 (reports/sig_features_plan.md): neither peers alone nor peers + breadth beat the baseline in
+    # both markets (breadth turned the model into a market timer: worse HIGH signals, deeper falls), so both stay off.
+    sector_features: bool = False
+    breadth_features: bool = False
+    sector_windows: tuple = (20, 60)
+    peer_source: str = "peers"
+    peer_k: int = 10
+    peer_lookback: int = 250
+    peer_every: int = 20
+    peer_pool: int = 200
+    peer_min_group: int = 3
+    breadth_ma: tuple = (50, 200)
+    breadth_ad_window: int = 20
+    breadth_disp_window: int = 20
+    breadth_pool: int = 300
     ev_filter: bool = False             # HIGH only when the predicted forward return beats cost_round_trip
     skill_min_n: int = 300              # fewest resolved rows before the measurement counts at all
     skill_z: float = 1.645              # one-sided 95% lower bound

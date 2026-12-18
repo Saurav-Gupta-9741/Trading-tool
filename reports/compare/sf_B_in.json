@@ -1,0 +1,6630 @@
+{
+ "title": "sf_B_in (nse_mirror)",
+ "source": "source nse_mirror, {'sector_features': True, 'breadth_features': True}",
+ "disclaimer": "Research only. Not investment advice. Paper trading only; no real money.",
+ "settings": {
+  "data_dir": "/home/user/confidence-engine/data",
+  "reports_dir": "/home/user/wt/sig-features/reports",
+  "ledger_path": "/home/user/wt/sig-features/data/ledger/ledger.jsonl",
+  "universe_size": 100,
+  "liquidity_window": 60,
+  "min_history": 260,
+  "horizon": 20,
+  "target_atr": 2.0,
+  "stop_atr": 1.0,
+  "label_lock_aware": false,
+  "atr_window": 14,
+  "max_overnight_gap": 0.35,
+  "gap_revert_days": 5,
+  "gap_revert_share": 0.7,
+  "gap_min_volume_mult": 1.5,
+  "cost_round_trip": 0.004,
+  "cost_sensitivity": [
+   0.003,
+   0.004,
+   0.005
+  ],
+  "train_years_min": 4,
+  "test_months": 6,
+  "embargo_days": 20,
+  "holdout_months": 12,
+  "high_frac": 0.8333333333333334,
+  "low_frac": 0.5,
+  "min_prob_high": 0.0,
+  "target_precision": null,
+  "candidates_per_day": 15,
+  "tune_levels": true,
+  "tune_margins": [
+   0.0,
+   0.03,
+   0.06,
+   0.1,
+   0.15
+  ],
+  "tune_high_fracs": [
+   0.5,
+   0.6666666666666666,
+   0.8333333333333334,
+   1.0
+  ],
+  "tune_low_fracs": [
+   0.3333333333333333,
+   0.5,
+   0.6666666666666666
+  ],
+  "tune_regimes": [
+   "any"
+  ],
+  "recalibrate_min_n": 1000,
+  "tune_min_signals": 40,
+  "tune_lookback_days": 750,
+  "learned_checks": false,
+  "skill_gate": false,
+  "xs_features": true,
+  "train_target": "barrier",
+  "event_features": false,
+  "event_window": 20,
+  "results_window": 63,
+  "sector_features": true,
+  "breadth_features": true,
+  "sector_windows": [
+   20,
+   60
+  ],
+  "peer_source": "peers",
+  "peer_k": 10,
+  "peer_lookback": 250,
+  "peer_every": 20,
+  "peer_pool": 200,
+  "peer_min_group": 3,
+  "breadth_ma": [
+   50,
+   200
+  ],
+  "breadth_ad_window": 20,
+  "breadth_disp_window": 20,
+  "breadth_pool": 300,
+  "ev_filter": false,
+  "skill_min_n": 300,
+  "skill_z": 1.645,
+  "vote_margin_sd": 0.5,
+  "specialist_Cs": [
+   0.001,
+   0.01,
+   0.1,
+   1.0
+  ],
+  "specialist_winsor_q": 0.01,
+  "specialist_val_share": 0.25,
+  "paths_initial": 200,
+  "paths_max": 1000,
+  "capital": 1000000.0,
+  "risk_per_trade": 0.01,
+  "max_positions": 8,
+  "max_per_sector": 2,
+  "vix_pause_pct": 0.9,
+  "results_blackout_days": 2,
+  "rank_n": 10,
+  "rank_every": 20,
+  "rank_model": false,
+  "rank_buffer": 2.0,
+  "rank_regime": false,
+  "hedge_lookback": 250,
+  "use_kronos": false,
+  "use_chronos": false,
+  "use_llm": false,
+  "kronos_device": "cpu",
+  "seed": 7
+ },
+ "holdout_start": "2025-12-04",
+ "efficiency": {
+  "stock_days": 249194,
+  "candidates": 37387,
+  "candidate_share": 0.15003170220791834,
+  "paths_drawn": 28340000,
+  "paths_if_full_1000": 249194000,
+  "path_saving": 0.8862733452651348,
+  "runtime_s": 447.0,
+  "llm_calls_if_all": 4983880,
+  "llm_calls_cascade_adaptive_est": 44864
+ },
+ "period": [
+  "2015-06-22",
+  "2025-11-04"
+ ],
+ "folds": [
+  {
+   "fold": 0,
+   "test_start": "2015-06-21",
+   "test_end": "2015-12-20",
+   "n_train": 95974,
+   "n_test": 12400,
+   "base_rate": 0.32342092650092735,
+   "thr_low": 0.35901874415940516,
+   "thr_high": 0.45901874415940513,
+   "breakeven": 0.35901874415940516,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.0457,
+    "s_paths": 0.0919,
+    "s_lookalike": -0.2126,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.2368,
+    "s_cross_market": -0.0903
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.854,
+    "lookalike": 0.773,
+    "llm_judge": 0.0,
+    "smart_money": 0.046,
+    "cross_market": 0.477
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 24364,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": false,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 1,
+   "test_start": "2015-12-21",
+   "test_end": "2016-06-20",
+   "n_train": 108364,
+   "n_test": 12100,
+   "base_rate": 0.31954339079399063,
+   "thr_low": 0.35911331023511955,
+   "thr_high": 0.4591133102351196,
+   "breakeven": 0.35911331023511955,
+   "n_active": 3,
+   "dropped": [
+    "paths"
+   ],
+   "weights": {
+    "s_primary": -0.4103,
+    "s_paths": 0.0,
+    "s_lookalike": 0.241,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.3616,
+    "s_cross_market": -0.0462
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.783,
+    "lookalike": 0.756,
+    "llm_judge": 0.0,
+    "smart_money": 0.037,
+    "cross_market": 0.413
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 10300,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 2,
+   "test_start": "2016-06-21",
+   "test_end": "2016-12-20",
+   "n_train": 120464,
+   "n_test": 12299,
+   "base_rate": 0.31783769424890423,
+   "thr_low": 0.3601220341809905,
+   "thr_high": 0.4601220341809905,
+   "breakeven": 0.3601220341809905,
+   "n_active": 3,
+   "dropped": [
+    "paths"
+   ],
+   "weights": {
+    "s_primary": -0.3815,
+    "s_paths": 0.0,
+    "s_lookalike": 0.072,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.1312,
+    "s_cross_market": -0.1237
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.725,
+    "lookalike": 0.746,
+    "llm_judge": 0.0,
+    "smart_money": 0.037,
+    "cross_market": 0.393
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 22400,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 4,
+   "hit_high": null
+  },
+  {
+   "fold": 3,
+   "test_start": "2016-12-21",
+   "test_end": "2017-06-20",
+   "n_train": 132763,
+   "n_test": 12399,
+   "base_rate": 0.31815340117351976,
+   "thr_low": 0.37106376809098984,
+   "thr_high": 0.4710637680909898,
+   "breakeven": 0.37106376809098984,
+   "n_active": 3,
+   "dropped": [
+    "paths"
+   ],
+   "weights": {
+    "s_primary": 1.0112,
+    "s_paths": 0.0,
+    "s_lookalike": -0.1984,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.1313,
+    "s_cross_market": 0.1118
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.831,
+    "lookalike": 0.747,
+    "llm_judge": 0.0,
+    "smart_money": 0.039,
+    "cross_market": 0.42
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 34699,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 4,
+   "test_start": "2017-06-21",
+   "test_end": "2017-12-20",
+   "n_train": 145162,
+   "n_test": 12600,
+   "base_rate": 0.322901310260261,
+   "thr_low": 0.37368006726132413,
+   "thr_high": 0.47368006726132417,
+   "breakeven": 0.37368006726132413,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": -0.7327,
+    "s_paths": -0.9198,
+    "s_lookalike": 0.3696,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.2128,
+    "s_cross_market": -0.0142
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.844,
+    "lookalike": 0.761,
+    "llm_judge": 0.0,
+    "smart_money": 0.044,
+    "cross_market": 0.369
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 47098,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 5,
+   "test_start": "2017-12-21",
+   "test_end": "2018-06-20",
+   "n_train": 157728,
+   "n_test": 12300,
+   "base_rate": 0.3235887096774194,
+   "thr_low": 0.3649912090423109,
+   "thr_high": 0.3649912090423109,
+   "breakeven": 0.3649912090423109,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.6542,
+    "s_paths": 1.8103,
+    "s_lookalike": 0.1466,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.0515,
+    "s_cross_market": -0.0092
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.875,
+    "lookalike": 0.753,
+    "llm_judge": 0.0,
+    "smart_money": 0.035,
+    "cross_market": 0.404
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.5,
+    "low_frac": 0.5,
+    "source": "learned",
+    "n_pool": 8955,
+    "regime": "any",
+    "high_n": 481,
+    "high_lcb": -0.0847098310922731,
+    "low_n": 481,
+    "low_lcb": -0.0847098310922731
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 6,
+   "test_start": "2018-06-21",
+   "test_end": "2018-12-20",
+   "n_train": 170018,
+   "n_test": 12100,
+   "base_rate": 0.3203484336952558,
+   "thr_low": 0.3651373796149673,
+   "thr_high": 0.46513737961496726,
+   "breakeven": 0.3651373796149673,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.7383,
+    "s_paths": 0.7559,
+    "s_lookalike": -0.5742,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.032,
+    "s_cross_market": -0.139
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.775,
+    "lookalike": 0.749,
+    "llm_judge": 0.0,
+    "smart_money": 0.036,
+    "cross_market": 0.497
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 71998,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 7,
+   "test_start": "2018-12-21",
+   "test_end": "2019-06-20",
+   "n_train": 182128,
+   "n_test": 12200,
+   "base_rate": 0.31764473337433013,
+   "thr_low": 0.3621107431533232,
+   "thr_high": 0.3621107431533232,
+   "breakeven": 0.3621107431533232,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.3268,
+    "s_paths": 0.6882,
+    "s_lookalike": -0.2056,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.056,
+    "s_cross_market": 0.0748
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.822,
+    "lookalike": 0.743,
+    "llm_judge": 0.0,
+    "smart_money": 0.033,
+    "cross_market": 0.468
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.6666666666666666,
+    "low_frac": 0.3333333333333333,
+    "source": "learned",
+    "n_pool": 10935,
+    "regime": "any",
+    "high_n": 361,
+    "high_lcb": -0.20217555140103627,
+    "low_n": 1102,
+    "low_lcb": -0.1977056472687473
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 8,
+   "test_start": "2019-06-21",
+   "test_end": "2019-12-20",
+   "n_train": 194328,
+   "n_test": 12198,
+   "base_rate": 0.3168920587872051,
+   "thr_low": 0.36027263333272896,
+   "thr_high": 0.36027263333272896,
+   "breakeven": 0.36027263333272896,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.9892,
+    "s_paths": 0.4794,
+    "s_lookalike": 1.3238,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.27,
+    "s_cross_market": -0.0011
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.754,
+    "lookalike": 0.748,
+    "llm_judge": 0.0,
+    "smart_money": 0.038,
+    "cross_market": 0.396
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.6666666666666666,
+    "low_frac": 0.6666666666666666,
+    "source": "learned",
+    "n_pool": 10935,
+    "regime": "any",
+    "high_n": 339,
+    "high_lcb": -0.20899694435859112,
+    "low_n": 339,
+    "low_lcb": -0.20899694435859112
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 9,
+   "test_start": "2019-12-21",
+   "test_end": "2020-06-20",
+   "n_train": 206526,
+   "n_test": 12099,
+   "base_rate": 0.31410088802378394,
+   "thr_low": 0.35999529208999803,
+   "thr_high": 0.459995292089998,
+   "breakeven": 0.35999529208999803,
+   "n_active": 2,
+   "dropped": [
+    "lookalike",
+    "paths"
+   ],
+   "weights": {
+    "s_primary": 0.23,
+    "s_paths": 0.0,
+    "s_lookalike": 0.0,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.0066,
+    "s_cross_market": -0.1693
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.839,
+    "lookalike": 0.79,
+    "llm_judge": 0.0,
+    "smart_money": 0.056,
+    "cross_market": 0.629
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 72897,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 10,
+   "test_start": "2020-06-21",
+   "test_end": "2020-12-20",
+   "n_train": 218623,
+   "n_test": 12599,
+   "base_rate": 0.3120668914066681,
+   "thr_low": 0.3519964557464343,
+   "thr_high": 0.3519964557464343,
+   "breakeven": 0.3519964557464343,
+   "n_active": 3,
+   "dropped": [
+    "paths"
+   ],
+   "weights": {
+    "s_primary": -1.5252,
+    "s_paths": 0.0,
+    "s_lookalike": -0.7238,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.009,
+    "s_cross_market": -0.1199
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.817,
+    "lookalike": 0.745,
+    "llm_judge": 0.0,
+    "smart_money": 0.032,
+    "cross_market": 0.316
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.5,
+    "low_frac": 0.5,
+    "source": "learned",
+    "n_pool": 10935,
+    "regime": "any",
+    "high_n": 957,
+    "high_lcb": -0.3632787971808913,
+    "low_n": 957,
+    "low_lcb": -0.3632787971808913
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 11,
+   "test_start": "2020-12-21",
+   "test_end": "2021-06-20",
+   "n_train": 231225,
+   "n_test": 12200,
+   "base_rate": 0.31744404800518977,
+   "thr_low": 0.3494796820817742,
+   "thr_high": 0.3494796820817742,
+   "breakeven": 0.3494796820817742,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.5813,
+    "s_paths": 0.6902,
+    "s_lookalike": 0.451,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.1138,
+    "s_cross_market": 0.0321
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.856,
+    "lookalike": 0.724,
+    "llm_judge": 0.0,
+    "smart_money": 0.049,
+    "cross_market": 0.321
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.6666666666666666,
+    "low_frac": 0.3333333333333333,
+    "source": "learned",
+    "n_pool": 10935,
+    "regime": "any",
+    "high_n": 1087,
+    "high_lcb": -0.1834225888975779,
+    "low_n": 4172,
+    "low_lcb": -0.1372714744908593
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 1,
+   "n_low": 6,
+   "hit_high": 0.0
+  },
+  {
+   "fold": 12,
+   "test_start": "2021-06-21",
+   "test_end": "2021-12-20",
+   "n_train": 243419,
+   "n_test": 11500,
+   "base_rate": 0.32034064719680877,
+   "thr_low": 0.35620625610927614,
+   "thr_high": 0.35620625610927614,
+   "breakeven": 0.35620625610927614,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 1.0316,
+    "s_paths": -1.4748,
+    "s_lookalike": -0.1425,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.1568,
+    "s_cross_market": -0.11
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.895,
+    "lookalike": 0.737,
+    "llm_judge": 0.0,
+    "smart_money": 0.171,
+    "cross_market": 0.343
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.6666666666666666,
+    "low_frac": 0.3333333333333333,
+    "source": "learned",
+    "n_pool": 10935,
+    "regime": "any",
+    "high_n": 721,
+    "high_lcb": -0.1825302865113272,
+    "low_n": 2818,
+    "low_lcb": -0.17370189484106738
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 298,
+   "n_low": 671,
+   "hit_high": 0.38926174496644295
+  },
+  {
+   "fold": 13,
+   "test_start": "2021-12-21",
+   "test_end": "2022-06-20",
+   "n_train": 254878,
+   "n_test": 11906,
+   "base_rate": 0.3211575734272868,
+   "thr_low": 0.36776475874232073,
+   "thr_high": 0.36776475874232073,
+   "breakeven": 0.36776475874232073,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.6394,
+    "s_paths": -0.8947,
+    "s_lookalike": -0.1418,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.3958,
+    "s_cross_market": 0.1089
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.777,
+    "lookalike": 0.724,
+    "llm_judge": 0.0,
+    "smart_money": 0.301,
+    "cross_market": 0.586
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.6666666666666666,
+    "low_frac": 0.6666666666666666,
+    "source": "learned",
+    "n_pool": 10935,
+    "regime": "any",
+    "high_n": 150,
+    "high_lcb": 0.1343163545693993,
+    "low_n": 150,
+    "low_lcb": 0.1343163545693993
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 105,
+   "n_low": 0,
+   "hit_high": 0.2
+  },
+  {
+   "fold": 14,
+   "test_start": "2022-06-21",
+   "test_end": "2022-12-20",
+   "n_train": 266796,
+   "n_test": 11998,
+   "base_rate": 0.3196224830956986,
+   "thr_low": 0.3741903239494201,
+   "thr_high": 0.47419032394942007,
+   "breakeven": 0.3741903239494201,
+   "n_active": 3,
+   "dropped": [
+    "paths"
+   ],
+   "weights": {
+    "s_primary": 0.9147,
+    "s_paths": 0.0,
+    "s_lookalike": 0.9921,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.092,
+    "s_cross_market": 0.0044
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.716,
+    "lookalike": 0.754,
+    "llm_judge": 0.0,
+    "smart_money": 0.333,
+    "cross_market": 0.309
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 72803,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 15,
+   "test_start": "2022-12-21",
+   "test_end": "2023-06-20",
+   "n_train": 278791,
+   "n_test": 11900,
+   "base_rate": 0.32272921292294227,
+   "thr_low": 0.37058401623865983,
+   "thr_high": 0.47058401623865986,
+   "breakeven": 0.37058401623865983,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.6464,
+    "s_paths": -0.861,
+    "s_lookalike": 0.0971,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.1167,
+    "s_cross_market": -0.015
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.78,
+    "lookalike": 0.737,
+    "llm_judge": 0.0,
+    "smart_money": 0.287,
+    "cross_market": 0.239
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 72804,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 16,
+   "test_start": "2023-06-21",
+   "test_end": "2023-12-20",
+   "n_train": 290693,
+   "n_test": 12098,
+   "base_rate": 0.32242950466643505,
+   "thr_low": 0.37297753943001055,
+   "thr_high": 0.47297753943001053,
+   "breakeven": 0.37297753943001055,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.1662,
+    "s_paths": -0.8448,
+    "s_lookalike": -0.7043,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.1755,
+    "s_cross_market": 0.0389
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.794,
+    "lookalike": 0.721,
+    "llm_judge": 0.0,
+    "smart_money": 0.282,
+    "cross_market": 0.228
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 72803,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 17,
+   "test_start": "2023-12-21",
+   "test_end": "2024-06-20",
+   "n_train": 302766,
+   "n_test": 12100,
+   "base_rate": 0.3254592655714314,
+   "thr_low": 0.3783705052291771,
+   "thr_high": 0.4783705052291771,
+   "breakeven": 0.3783705052291771,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.7819,
+    "s_paths": -0.7615,
+    "s_lookalike": 0.7531,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.2034,
+    "s_cross_market": 0.1701
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.834,
+    "lookalike": 0.716,
+    "llm_judge": 0.0,
+    "smart_money": 0.299,
+    "cross_market": 0.322
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 72801,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 18,
+   "test_start": "2024-06-21",
+   "test_end": "2024-12-20",
+   "n_train": 314845,
+   "n_test": 12400,
+   "base_rate": 0.32792961616033284,
+   "thr_low": 0.37437100399273965,
+   "thr_high": 0.4743710039927397,
+   "breakeven": 0.37437100399273965,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": -0.305,
+    "s_paths": 0.3564,
+    "s_lookalike": -0.1025,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.1298,
+    "s_cross_market": -0.0913
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.865,
+    "lookalike": 0.734,
+    "llm_judge": 0.0,
+    "smart_money": 0.294,
+    "cross_market": 0.341
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 72802,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 0,
+   "hit_high": null
+  },
+  {
+   "fold": 19,
+   "test_start": "2024-12-21",
+   "test_end": "2025-06-20",
+   "n_train": 327164,
+   "n_test": 8599,
+   "base_rate": 0.3262125417221944,
+   "thr_low": 0.36590166419763887,
+   "thr_high": 0.36590166419763887,
+   "breakeven": 0.36590166419763887,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.253,
+    "s_paths": -0.8682,
+    "s_lookalike": 0.3135,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.0267,
+    "s_cross_market": -0.1935
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.774,
+    "lookalike": 0.722,
+    "llm_judge": 0.0,
+    "smart_money": 0.248,
+    "cross_market": 0.512
+   },
+   "rules": {
+    "margin": 0.0,
+    "high_frac": 0.5,
+    "low_frac": 0.5,
+    "source": "learned",
+    "n_pool": 10927,
+    "regime": "any",
+    "high_n": 1006,
+    "high_lcb": -0.14129254624040294,
+    "low_n": 1006,
+    "low_lcb": -0.14129254624040294
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 1,
+   "n_low": 0,
+   "hit_high": 1.0
+  },
+  {
+   "fold": 20,
+   "test_start": "2025-06-21",
+   "test_end": "2025-11-04",
+   "n_train": 335783,
+   "n_test": 9199,
+   "base_rate": 0.3244744373598425,
+   "thr_low": 0.37213439492735784,
+   "thr_high": 0.47213439492735787,
+   "breakeven": 0.37213439492735784,
+   "n_active": 2,
+   "dropped": [
+    "paths",
+    "smart_money"
+   ],
+   "weights": {
+    "s_primary": 1.0751,
+    "s_paths": 0.0,
+    "s_lookalike": 0.0106,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.0,
+    "s_cross_market": -0.2305
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.806,
+    "lookalike": 0.746,
+    "llm_judge": 0.0,
+    "smart_money": 0.305,
+    "cross_market": 0.354
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 72802,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 644,
+   "hit_high": null
+  }
+ ],
+ "decay_history": [
+  {
+   "when": "2015-12-21",
+   "check": "paths",
+   "event": "dropped",
+   "live_rate": 0.3024054982817869,
+   "backtest_rate": 0.38093369948999606,
+   "p_below": 0.9630720186190268,
+   "n": 873
+  },
+  {
+   "when": "2017-06-21",
+   "check": "paths",
+   "event": "restored",
+   "live_rate": 0.5108055009823183,
+   "backtest_rate": 0.38093369948999606,
+   "p_below": 1.511173499252578e-32,
+   "n": 1018
+  },
+  {
+   "when": "2019-12-21",
+   "check": "paths",
+   "event": "dropped",
+   "live_rate": 0.22972972972972974,
+   "backtest_rate": 0.38093369948999606,
+   "p_below": 0.999999961739523,
+   "n": 592
+  },
+  {
+   "when": "2019-12-21",
+   "check": "lookalike",
+   "event": "dropped",
+   "live_rate": 0.2573189522342065,
+   "backtest_rate": 0.37207792207792206,
+   "p_below": 0.9998268726291585,
+   "n": 649
+  },
+  {
+   "when": "2020-06-21",
+   "check": "lookalike",
+   "event": "restored",
+   "live_rate": 0.32231404958677684,
+   "backtest_rate": 0.37207792207792206,
+   "p_below": 0.4871848719589061,
+   "n": 847
+  },
+  {
+   "when": "2020-12-21",
+   "check": "paths",
+   "event": "restored",
+   "live_rate": 0.3316831683168317,
+   "backtest_rate": 0.38093369948999606,
+   "p_below": 0.47663436648725216,
+   "n": 606
+  },
+  {
+   "when": "2022-06-21",
+   "check": "paths",
+   "event": "dropped",
+   "live_rate": 0.25448785638859556,
+   "backtest_rate": 0.38093369948999606,
+   "p_below": 0.9999998255265274,
+   "n": 947
+  },
+  {
+   "when": "2022-12-21",
+   "check": "paths",
+   "event": "restored",
+   "live_rate": 0.4219219219219219,
+   "backtest_rate": 0.38093369948999606,
+   "p_below": 4.5910135162317474e-07,
+   "n": 666
+  },
+  {
+   "when": "2025-06-21",
+   "check": "paths",
+   "event": "dropped",
+   "live_rate": 0.24812030075187969,
+   "backtest_rate": 0.38093369948999606,
+   "p_below": 0.998166069301782,
+   "n": 266
+  },
+  {
+   "when": "2025-06-21",
+   "check": "smart_money",
+   "event": "dropped",
+   "live_rate": 0.24838012958963282,
+   "backtest_rate": 0.32172470978441126,
+   "p_below": 0.943865423459641,
+   "n": 926
+  }
+ ],
+ "all_predictions": {
+  "n": 249194,
+  "base_rate": 0.32564186938690337,
+  "auc_primary": 0.5413004254235629,
+  "avg_R_all": -0.12131879754116119
+ },
+ "candidates": {
+  "n": 37387,
+  "auc_stacked": 0.4857501304477181,
+  "auc_primary": 0.5344956407770897
+ },
+ "levels": {
+  "HIGH": {
+   "n": 405,
+   "hit_rate": 0.34074074074074073,
+   "hit_ci": [
+    0.2363507718696398,
+    0.4221843266489412
+   ],
+   "avg_R": -0.16687218492071731,
+   "avg_R_ci": [
+    -0.48808666638042847,
+    0.08614647359898446
+   ],
+   "avg_ret_net": -0.004208350700417987,
+   "avg_hold_days": 4.57283950617284,
+   "avg_ret_by_cost": {
+    "0.3%": -0.0032083507004179853,
+    "0.4%": -0.004208350700417987,
+    "0.5%": -0.005208350700417984
+   }
+  },
+  "LOW": {
+   "n": 1325,
+   "hit_rate": 0.3441509433962264,
+   "hit_ci": [
+    0.2549822520634649,
+    0.4279467339111452
+   ],
+   "avg_R": -0.1778786120170766,
+   "avg_R_ci": [
+    -0.4618469500495824,
+    0.08726408734774119
+   ],
+   "avg_ret_net": -0.0026639809532891263,
+   "avg_hold_days": 5.001509433962264,
+   "avg_ret_by_cost": {
+    "0.3%": -0.0016639809532891256,
+    "0.4%": -0.0026639809532891263,
+    "0.5%": -0.0036639809532891254
+   }
+  },
+  "NO TRADE": {
+   "n": 247464,
+   "hit_rate": 0.3255180551514564,
+   "hit_ci": [
+    0.30605632705335845,
+    0.3453444943850771
+   ],
+   "avg_R": -0.12094140577480601,
+   "avg_R_ci": [
+    -0.18330905897884617,
+    -0.05906193166916819
+   ],
+   "avg_ret_net": -0.0033814177764927528,
+   "avg_hold_days": 5.944812174700158,
+   "avg_ret_by_cost": {
+    "0.3%": -0.002381417776492752,
+    "0.4%": -0.0033814177764927528,
+    "0.5%": -0.0043814177764927515
+   }
+  },
+  "HIGH+LOW": {
+   "n": 1730,
+   "hit_rate": 0.34335260115606936,
+   "hit_ci": [
+    0.2597623354696437,
+    0.4160953204356421
+   ],
+   "avg_R": -0.17530196289914277,
+   "avg_R_ci": [
+    -0.43498894133361093,
+    0.05448525284212189
+   ],
+   "avg_ret_net": -0.003025524159986923,
+   "avg_hold_days": 4.901156069364162,
+   "avg_ret_by_cost": {
+    "0.3%": -0.002025524159986922,
+    "0.4%": -0.003025524159986923,
+    "0.5%": -0.004025524159986922
+   }
+  }
+ },
+ "calibration": {
+  "ece_pp": 3.976509816437416,
+  "table": [
+   {
+    "bin": 0,
+    "mean_pred": 0.2645,
+    "hit_rate": 0.3426,
+    "n": 3739
+   },
+   {
+    "bin": 1,
+    "mean_pred": 0.3196,
+    "hit_rate": 0.3851,
+    "n": 3739
+   },
+   {
+    "bin": 2,
+    "mean_pred": 0.3374,
+    "hit_rate": 0.3804,
+    "n": 3738
+   },
+   {
+    "bin": 3,
+    "mean_pred": 0.3495,
+    "hit_rate": 0.3667,
+    "n": 3739
+   },
+   {
+    "bin": 4,
+    "mean_pred": 0.3522,
+    "hit_rate": 0.3355,
+    "n": 3738
+   },
+   {
+    "bin": 5,
+    "mean_pred": 0.3553,
+    "hit_rate": 0.3996,
+    "n": 3739
+   },
+   {
+    "bin": 6,
+    "mean_pred": 0.3587,
+    "hit_rate": 0.3972,
+    "n": 3739
+   },
+   {
+    "bin": 7,
+    "mean_pred": 0.3607,
+    "hit_rate": 0.3497,
+    "n": 3738
+   },
+   {
+    "bin": 8,
+    "mean_pred": 0.3627,
+    "hit_rate": 0.3466,
+    "n": 3739
+   },
+   {
+    "bin": 9,
+    "mean_pred": 0.372,
+    "hit_rate": 0.3049,
+    "n": 3739
+   }
+  ]
+ },
+ "calibration_all": {
+  "ece_pp": 3.8079596367123463,
+  "table": [
+   {
+    "bin": 0,
+    "mean_pred": 0.3035,
+    "hit_rate": 0.2924,
+    "n": 24920
+   },
+   {
+    "bin": 1,
+    "mean_pred": 0.3274,
+    "hit_rate": 0.3716,
+    "n": 24919
+   },
+   {
+    "bin": 2,
+    "mean_pred": 0.3382,
+    "hit_rate": 0.3173,
+    "n": 24919
+   },
+   {
+    "bin": 3,
+    "mean_pred": 0.348,
+    "hit_rate": 0.2874,
+    "n": 24920
+   },
+   {
+    "bin": 4,
+    "mean_pred": 0.3514,
+    "hit_rate": 0.3384,
+    "n": 24919
+   },
+   {
+    "bin": 5,
+    "mean_pred": 0.3535,
+    "hit_rate": 0.328,
+    "n": 24919
+   },
+   {
+    "bin": 6,
+    "mean_pred": 0.3582,
+    "hit_rate": 0.3968,
+    "n": 24920
+   },
+   {
+    "bin": 7,
+    "mean_pred": 0.3611,
+    "hit_rate": 0.3288,
+    "n": 24919
+   },
+   {
+    "bin": 8,
+    "mean_pred": 0.3629,
+    "hit_rate": 0.3148,
+    "n": 24919
+   },
+   {
+    "bin": 9,
+    "mean_pred": 0.3675,
+    "hit_rate": 0.2809,
+    "n": 24920
+   }
+  ]
+ },
+ "conformal": {
+  "target": 0.8,
+  "coverage": 0.8049391237349214,
+  "avg_width": 0.2556500461239699
+ },
+ "checks": {
+  "paths": {
+   "n_support": 20600,
+   "hit_rate_support": 0.357378640776699,
+   "avg_R_support": -0.10643541758417996
+  },
+  "lookalike": {
+   "n_support": 16832,
+   "hit_rate_support": 0.3669201520912547,
+   "avg_R_support": -0.06312713116199906
+  },
+  "llm_judge": {
+   "n_support": 0,
+   "hit_rate_support": null,
+   "avg_R_support": null
+  },
+  "smart_money": {
+   "n_support": 2564,
+   "hit_rate_support": 0.359594383775351,
+   "avg_R_support": -0.11910227544376402
+  },
+  "cross_market": {
+   "n_support": 9513,
+   "hit_rate_support": 0.351729212656365,
+   "avg_R_support": -0.12013290543111638
+  }
+ },
+ "portfolio": {
+  "HIGH": {
+   "total_return": -0.19228434823224572,
+   "cagr": -0.020226847446080165,
+   "max_dd": -0.24818624663874977,
+   "trades": 192,
+   "hit_rate": 0.3229166666666667,
+   "bench_total_return": 2.4937924388028043,
+   "bench_cagr": 0.1271670385397321,
+   "bench_max_dd": -0.3633661476577137,
+   "avg_exposure_positions": 0.24950258654994031,
+   "curve": [
+    [
+     "2015-06-22",
+     1000000.0,
+     1000000.0
+    ],
+    [
+     "2015-06-29",
+     1000000.0,
+     995029.26
+    ],
+    [
+     "2015-07-06",
+     1000000.0,
+     1021167.28
+    ],
+    [
+     "2015-07-13",
+     1000000.0,
+     1016327.41
+    ],
+    [
+     "2015-07-20",
+     1000000.0,
+     1035936.87
+    ],
+    [
+     "2015-07-27",
+     1000000.0,
+     1007729.63
+    ],
+    [
+     "2015-08-03",
+     1000000.0,
+     1030240.68
+    ],
+    [
+     "2015-08-10",
+     1000000.0,
+     1025591.04
+    ],
+    [
+     "2015-08-17",
+     1000000.0,
+     1016791.13
+    ],
+    [
+     "2015-08-24",
+     1000000.0,
+     943490.51
+    ],
+    [
+     "2015-08-31",
+     1000000.0,
+     961554.06
+    ],
+    [
+     "2015-09-07",
+     1000000.0,
+     911727.65
+    ],
+    [
+     "2015-09-14",
+     1000000.0,
+     945916.4
+    ],
+    [
+     "2015-09-22",
+     1000000.0,
+     938020.27
+    ],
+    [
+     "2015-09-30",
+     1000000.0,
+     953705.47
+    ],
+    [
+     "2015-10-08",
+     1000000.0,
+     975384.09
+    ],
+    [
+     "2015-10-15",
+     1000000.0,
+     981353.76
+    ],
+    [
+     "2015-10-23",
+     1000000.0,
+     995849.8
+    ],
+    [
+     "2015-10-30",
+     1000000.0,
+     973469.54
+    ],
+    [
+     "2015-11-06",
+     1000000.0,
+     957820.04
+    ],
+    [
+     "2015-11-16",
+     1000000.0,
+     942063.49
+    ],
+    [
+     "2015-11-23",
+     1000000.0,
+     946534.79
+    ],
+    [
+     "2015-12-01",
+     1000000.0,
+     956012.47
+    ],
+    [
+     "2015-12-08",
+     1000000.0,
+     928780.44
+    ],
+    [
+     "2015-12-15",
+     1000000.0,
+     924594.52
+    ],
+    [
+     "2015-12-22",
+     1000000.0,
+     937247.35
+    ],
+    [
+     "2015-12-30",
+     1000000.0,
+     948948.78
+    ],
+    [
+     "2016-01-06",
+     1000000.0,
+     933691.66
+    ],
+    [
+     "2016-01-13",
+     1000000.0,
+     911228.22
+    ],
+    [
+     "2016-01-20",
+     1000000.0,
+     880012.41
+    ],
+    [
+     "2016-01-28",
+     1000000.0,
+     892522.47
+    ],
+    [
+     "2016-02-04",
+     1000000.0,
+     889014.46
+    ],
+    [
+     "2016-02-11",
+     1000000.0,
+     842410.74
+    ],
+    [
+     "2016-02-22",
+     1000000.0,
+     869262.23
+    ],
+    [
+     "2016-02-29",
+     1000000.0,
+     842386.93
+    ],
+    [
+     "2016-03-08",
+     1000000.0,
+     900454.31
+    ],
+    [
+     "2016-03-15",
+     1000000.0,
+     900478.04
+    ],
+    [
+     "2016-03-22",
+     1000000.0,
+     934238.7
+    ],
+    [
+     "2016-03-31",
+     1000000.0,
+     940957.57
+    ],
+    [
+     "2016-04-07",
+     1000000.0,
+     909563.35
+    ],
+    [
+     "2016-04-18",
+     1000000.0,
+     951779.02
+    ],
+    [
+     "2016-04-26",
+     1000000.0,
+     958842.71
+    ],
+    [
+     "2016-05-03",
+     1000000.0,
+     935344.63
+    ],
+    [
+     "2016-05-10",
+     1000000.0,
+     949341.23
+    ],
+    [
+     "2016-05-17",
+     1000000.0,
+     949495.82
+    ],
+    [
+     "2016-05-24",
+     1000000.0,
+     932466.85
+    ],
+    [
+     "2016-05-31",
+     1000000.0,
+     983066.18
+    ],
+    [
+     "2016-06-07",
+     1000000.0,
+     996575.17
+    ],
+    [
+     "2016-06-14",
+     1000000.0,
+     983113.72
+    ],
+    [
+     "2016-06-21",
+     1000000.0,
+     991271.51
+    ],
+    [
+     "2016-06-28",
+     1000000.0,
+     980675.93
+    ],
+    [
+     "2016-07-05",
+     1000000.0,
+     1006588.07
+    ],
+    [
+     "2016-07-13",
+     1000000.0,
+     1029206.11
+    ],
+    [
+     "2016-07-20",
+     1000000.0,
+     1036353.05
+    ],
+    [
+     "2016-07-27",
+     1000000.0,
+     1042857.87
+    ],
+    [
+     "2016-08-03",
+     1000000.0,
+     1035247.13
+    ],
+    [
+     "2016-08-10",
+     1000000.0,
+     1041811.39
+    ],
+    [
+     "2016-08-18",
+     1000000.0,
+     1049541.02
+    ],
+    [
+     "2016-08-25",
+     1000000.0,
+     1043464.29
+    ],
+    [
+     "2016-09-01",
+     1000000.0,
+     1063525.72
+    ],
+    [
+     "2016-09-09",
+     1000000.0,
+     1077117.96
+    ],
+    [
+     "2016-09-19",
+     1000000.0,
+     1067378.63
+    ],
+    [
+     "2016-09-26",
+     1000000.0,
+     1060992.77
+    ],
+    [
+     "2016-10-03",
+     1000000.0,
+     1060457.63
+    ],
+    [
+     "2016-10-10",
+     1000000.0,
+     1057853.33
+    ],
+    [
+     "2016-10-19",
+     1000000.0,
+     1049017.78
+    ],
+    [
+     "2016-10-26",
+     1000000.0,
+     1045604.86
+    ],
+    [
+     "2016-11-03",
+     1000000.0,
+     1035401.73
+    ],
+    [
+     "2016-11-10",
+     1000000.0,
+     1040907.61
+    ],
+    [
+     "2016-11-18",
+     1000000.0,
+     983220.78
+    ],
+    [
+     "2016-11-25",
+     1000000.0,
+     985206.68
+    ],
+    [
+     "2016-12-02",
+     1000000.0,
+     982531.03
+    ],
+    [
+     "2016-12-09",
+     1000000.0,
+     1001105.92
+    ],
+    [
+     "2016-12-16",
+     1000000.0,
+     987489.94
+    ],
+    [
+     "2016-12-23",
+     1000000.0,
+     970912.86
+    ],
+    [
+     "2016-12-30",
+     1000000.0,
+     992829.32
+    ],
+    [
+     "2017-01-06",
+     1000000.0,
+     1001664.87
+    ],
+    [
+     "2017-01-13",
+     1000000.0,
+     1017944.66
+    ],
+    [
+     "2017-01-20",
+     1000000.0,
+     1012022.6
+    ],
+    [
+     "2017-01-30",
+     1000000.0,
+     1045759.46
+    ],
+    [
+     "2017-02-06",
+     1000000.0,
+     1066201.36
+    ],
+    [
+     "2017-02-13",
+     1000000.0,
+     1066688.89
+    ],
+    [
+     "2017-02-20",
+     1000000.0,
+     1076190.37
+    ],
+    [
+     "2017-02-28",
+     1000000.0,
+     1078164.44
+    ],
+    [
+     "2017-03-07",
+     1000000.0,
+     1085834.56
+    ],
+    [
+     "2017-03-15",
+     1000000.0,
+     1102340.29
+    ],
+    [
+     "2017-03-22",
+     1000000.0,
+     1097310.11
+    ],
+    [
+     "2017-03-29",
+     1000000.0,
+     1108738.05
+    ],
+    [
+     "2017-04-06",
+     1000000.0,
+     1124256.76
+    ],
+    [
+     "2017-04-13",
+     1000000.0,
+     1111948.84
+    ],
+    [
+     "2017-04-21",
+     1000000.0,
+     1107263.49
+    ],
+    [
+     "2017-04-28",
+     1000000.0,
+     1129572.4
+    ],
+    [
+     "2017-05-08",
+     1000000.0,
+     1130036.2
+    ],
+    [
+     "2017-05-15",
+     1000000.0,
+     1145233.8
+    ],
+    [
+     "2017-05-22",
+     1000000.0,
+     1145935.44
+    ],
+    [
+     "2017-05-29",
+     1000000.0,
+     1165735.14
+    ],
+    [
+     "2017-06-05",
+     1000000.0,
+     1176616.11
+    ],
+    [
+     "2017-06-12",
+     1000000.0,
+     1169255.13
+    ],
+    [
+     "2017-06-19",
+     1000000.0,
+     1175212.9
+    ],
+    [
+     "2017-06-27",
+     1000000.0,
+     1157624.97
+    ],
+    [
+     "2017-07-04",
+     1000000.0,
+     1171431.33
+    ],
+    [
+     "2017-07-11",
+     1000000.0,
+     1193740.25
+    ],
+    [
+     "2017-07-18",
+     1000000.0,
+     1201196.32
+    ],
+    [
+     "2017-07-25",
+     1000000.0,
+     1218879.32
+    ],
+    [
+     "2017-08-01",
+     1000000.0,
+     1233637.01
+    ],
+    [
+     "2017-08-08",
+     1000000.0,
+     1223802.52
+    ],
+    [
+     "2017-08-16",
+     1000000.0,
+     1213956.2
+    ],
+    [
+     "2017-08-23",
+     1000000.0,
+     1207380.03
+    ],
+    [
+     "2017-08-31",
+     1000000.0,
+     1214776.73
+    ],
+    [
+     "2017-09-07",
+     1000000.0,
+     1217143.18
+    ],
+    [
+     "2017-09-14",
+     1000000.0,
+     1233934.3
+    ],
+    [
+     "2017-09-21",
+     1000000.0,
+     1236847.72
+    ],
+    [
+     "2017-09-28",
+     1000000.0,
+     1201124.97
+    ],
+    [
+     "2017-10-06",
+     1000000.0,
+     1225776.59
+    ],
+    [
+     "2017-10-13",
+     1000000.0,
+     1248311.38
+    ],
+    [
+     "2017-10-23",
+     1000000.0,
+     1250582.74
+    ],
+    [
+     "2017-10-30",
+     1000000.0,
+     1271809.46
+    ],
+    [
+     "2017-11-06",
+     1000000.0,
+     1280371.45
+    ],
+    [
+     "2017-11-13",
+     1000000.0,
+     1255862.6
+    ],
+    [
+     "2017-11-20",
+     1000000.0,
+     1262700.35
+    ],
+    [
+     "2017-11-27",
+     1000000.0,
+     1272237.55
+    ],
+    [
+     "2017-12-04",
+     1000000.0,
+     1245005.44
+    ],
+    [
+     "2017-12-11",
+     1000000.0,
+     1264008.56
+    ],
+    [
+     "2017-12-18",
+     1000000.0,
+     1271535.97
+    ],
+    [
+     "2017-12-26",
+     1000000.0,
+     1287649.34
+    ],
+    [
+     "2018-01-02",
+     1000000.0,
+     1277898.03
+    ],
+    [
+     "2018-01-09",
+     1000000.0,
+     1302038.31
+    ],
+    [
+     "2018-01-16",
+     1000000.0,
+     1312598.18
+    ],
+    [
+     "2018-01-23",
+     1000000.0,
+     1357905.67
+    ],
+    [
+     "2018-01-31",
+     1000000.0,
+     1350235.41
+    ],
+    [
+     "2018-02-07",
+     1000000.0,
+     1288885.98
+    ],
+    [
+     "2018-02-15",
+     1000000.0,
+     1298756.18
+    ],
+    [
+     "2018-02-22",
+     1000000.0,
+     1277921.83
+    ],
+    [
+     "2018-03-01",
+     1000000.0,
+     1285722.74
+    ],
+    [
+     "2018-03-09",
+     1000000.0,
+     1259382.65
+    ],
+    [
+     "2018-03-16",
+     1000000.0,
+     1256695.11
+    ],
+    [
+     "2018-03-23",
+     1000000.0,
+     1232911.63
+    ],
+    [
+     "2018-04-03",
+     1000000.0,
+     1263734.92
+    ],
+    [
+     "2018-04-10",
+     1000000.0,
+     1279610.51
+    ],
+    [
+     "2018-04-17",
+     1000000.0,
+     1295141.04
+    ],
+    [
+     "2018-04-24",
+     1000000.0,
+     1305415.52
+    ],
+    [
+     "2018-05-02",
+     1000000.0,
+     1317259.65
+    ],
+    [
+     "2018-05-09",
+     1000000.0,
+     1322634.74
+    ],
+    [
+     "2018-05-16",
+     1000000.0,
+     1322278.07
+    ],
+    [
+     "2018-05-23",
+     1000000.0,
+     1282690.43
+    ],
+    [
+     "2018-05-30",
+     1000000.0,
+     1311646.78
+    ],
+    [
+     "2018-06-06",
+     1000000.0,
+     1319935.29
+    ],
+    [
+     "2018-06-13",
+     1000000.0,
+     1338605.4
+    ],
+    [
+     "2018-06-20",
+     1000000.0,
+     1331458.46
+    ],
+    [
+     "2018-06-27",
+     1000000.0,
+     1317319.17
+    ],
+    [
+     "2018-07-04",
+     1000000.0,
+     1330388.17
+    ],
+    [
+     "2018-07-11",
+     1000000.0,
+     1352399.79
+    ],
+    [
+     "2018-07-18",
+     1000000.0,
+     1357061.41
+    ],
+    [
+     "2018-07-25",
+     1000000.0,
+     1378478.29
+    ],
+    [
+     "2018-08-01",
+     1000000.0,
+     1404699.63
+    ],
+    [
+     "2018-08-08",
+     1000000.0,
+     1417150.25
+    ],
+    [
+     "2018-08-16",
+     1000000.0,
+     1412179.58
+    ],
+    [
+     "2018-08-24",
+     1000000.0,
+     1434215.01
+    ],
+    [
+     "2018-08-31",
+     1000000.0,
+     1449602.85
+    ],
+    [
+     "2018-09-07",
+     1000000.0,
+     1439601.85
+    ],
+    [
+     "2018-09-19",
+     1000000.0,
+     1398587.26
+    ],
+    [
+     "2018-09-27",
+     1000000.0,
+     1363328.23
+    ],
+    [
+     "2018-10-05",
+     1000000.0,
+     1284105.48
+    ],
+    [
+     "2018-10-12",
+     1000000.0,
+     1303132.26
+    ],
+    [
+     "2018-10-22",
+     1000000.0,
+     1274199.71
+    ],
+    [
+     "2018-10-29",
+     1000000.0,
+     1274401.92
+    ],
+    [
+     "2018-11-05",
+     1000000.0,
+     1309851.12
+    ],
+    [
+     "2018-11-13",
+     1000000.0,
+     1317414.25
+    ],
+    [
+     "2018-11-20",
+     1000000.0,
+     1326261.78
+    ],
+    [
+     "2018-11-28",
+     1000000.0,
+     1331387.04
+    ],
+    [
+     "2018-12-05",
+     1000000.0,
+     1339532.85
+    ],
+    [
+     "2018-12-12",
+     1000000.0,
+     1333884.27
+    ],
+    [
+     "2018-12-19",
+     1000000.0,
+     1362079.68
+    ],
+    [
+     "2018-12-27",
+     1000000.0,
+     1343564.17
+    ],
+    [
+     "2019-01-03",
+     1000000.0,
+     1329912.47
+    ],
+    [
+     "2019-01-10",
+     1000000.0,
+     1346715.51
+    ],
+    [
+     "2019-01-17",
+     1000000.0,
+     1357418.07
+    ],
+    [
+     "2019-01-24",
+     1000000.0,
+     1349367.34
+    ],
+    [
+     "2019-01-31",
+     1000000.0,
+     1349343.53
+    ],
+    [
+     "2019-02-07",
+     1000000.0,
+     1375850.26
+    ],
+    [
+     "2019-02-14",
+     1000000.0,
+     1342054.04
+    ],
+    [
+     "2019-02-21",
+     1000000.0,
+     1340995.66
+    ],
+    [
+     "2019-02-28",
+     1000000.0,
+     1348047.38
+    ],
+    [
+     "2019-03-08",
+     1000000.0,
+     1377253.55
+    ],
+    [
+     "2019-03-15",
+     1000000.0,
+     1425664.77
+    ],
+    [
+     "2019-03-25",
+     1000000.0,
+     1412857.35
+    ],
+    [
+     "2019-04-01",
+     1000000.0,
+     1451743.42
+    ],
+    [
+     "2019-04-08",
+     1000000.0,
+     1450233.14
+    ],
+    [
+     "2019-04-15",
+     1000000.0,
+     1461244.9
+    ],
+    [
+     "2019-04-24",
+     1000000.0,
+     1461922.67
+    ],
+    [
+     "2019-05-03",
+     1000000.0,
+     1462576.77
+    ],
+    [
+     "2019-05-10",
+     1000000.0,
+     1409147.13
+    ],
+    [
+     "2019-05-17",
+     1000000.0,
+     1422596.76
+    ],
+    [
+     "2019-05-24",
+     1000000.0,
+     1481139.76
+    ],
+    [
+     "2019-05-31",
+     1000000.0,
+     1489428.26
+    ],
+    [
+     "2019-06-10",
+     1000000.0,
+     1494482.25
+    ],
+    [
+     "2019-06-17",
+     1000000.0,
+     1463670.72
+    ],
+    [
+     "2019-06-24",
+     1000000.0,
+     1467511.87
+    ],
+    [
+     "2019-07-01",
+     1000000.0,
+     1485682.34
+    ],
+    [
+     "2019-07-08",
+     1000000.0,
+     1450126.01
+    ],
+    [
+     "2019-07-15",
+     1000000.0,
+     1453360.68
+    ],
+    [
+     "2019-07-22",
+     1000000.0,
+     1425759.85
+    ],
+    [
+     "2019-07-29",
+     1000000.0,
+     1407506.06
+    ],
+    [
+     "2019-08-05",
+     1000000.0,
+     1369333.61
+    ],
+    [
+     "2019-08-13",
+     1000000.0,
+     1376623.26
+    ],
+    [
+     "2019-08-21",
+     1000000.0,
+     1375600.58
+    ],
+    [
+     "2019-08-28",
+     1000000.0,
+     1389692.26
+    ],
+    [
+     "2019-09-05",
+     1000000.0,
+     1367300.17
+    ],
+    [
+     "2019-09-13",
+     1000000.0,
+     1395031.64
+    ],
+    [
+     "2019-09-20",
+     1000000.0,
+     1421621.55
+    ],
+    [
+     "2019-09-27",
+     1000000.0,
+     1451909.77
+    ],
+    [
+     "2019-10-07",
+     1000000.0,
+     1398099.66
+    ],
+    [
+     "2019-10-15",
+     1000000.0,
+     1437390.01
+    ],
+    [
+     "2019-10-23",
+     1000000.0,
+     1462624.24
+    ],
+    [
+     "2019-10-31",
+     1000000.0,
+     1492389.3
+    ],
+    [
+     "2019-11-07",
+     1000000.0,
+     1510001.03
+    ],
+    [
+     "2019-11-15",
+     1000000.0,
+     1498882.14
+    ],
+    [
+     "2019-11-22",
+     1000000.0,
+     1503615.17
+    ],
+    [
+     "2019-11-29",
+     1000000.0,
+     1516351.18
+    ],
+    [
+     "2019-12-06",
+     1000000.0,
+     1501058.42
+    ],
+    [
+     "2019-12-13",
+     1000000.0,
+     1521024.69
+    ],
+    [
+     "2019-12-20",
+     1000000.0,
+     1549969.07
+    ],
+    [
+     "2019-12-30",
+     1000000.0,
+     1549017.71
+    ],
+    [
+     "2020-01-06",
+     1000000.0,
+     1514650.68
+    ],
+    [
+     "2020-01-13",
+     1000000.0,
+     1550801.58
+    ],
+    [
+     "2020-01-20",
+     1000000.0,
+     1543309.73
+    ],
+    [
+     "2020-01-27",
+     1000000.0,
+     1530823.36
+    ],
+    [
+     "2020-02-03",
+     1000000.0,
+     1479570.0
+    ],
+    [
+     "2020-02-10",
+     1000000.0,
+     1521072.23
+    ],
+    [
+     "2020-02-17",
+     1000000.0,
+     1520239.72
+    ],
+    [
+     "2020-02-25",
+     1000000.0,
+     1490510.38
+    ],
+    [
+     "2020-03-03",
+     1000000.0,
+     1431765.26
+    ],
+    [
+     "2020-03-11",
+     1000000.0,
+     1323669.31
+    ],
+    [
+     "2020-03-18",
+     1000000.0,
+     1142558.2
+    ],
+    [
+     "2020-03-25",
+     1000000.0,
+     1063834.86
+    ],
+    [
+     "2020-04-01",
+     1000000.0,
+     1062526.76
+    ],
+    [
+     "2020-04-13",
+     1000000.0,
+     1137088.01
+    ],
+    [
+     "2020-04-21",
+     1000000.0,
+     1136850.12
+    ],
+    [
+     "2020-04-28",
+     1000000.0,
+     1181444.14
+    ],
+    [
+     "2020-05-06",
+     1000000.0,
+     1171336.18
+    ],
+    [
+     "2020-05-13",
+     1000000.0,
+     1185487.38
+    ],
+    [
+     "2020-05-20",
+     1000000.0,
+     1144579.77
+    ],
+    [
+     "2020-05-28",
+     1000000.0,
+     1193573.76
+    ],
+    [
+     "2020-06-04",
+     1000000.0,
+     1263734.94
+    ],
+    [
+     "2020-06-11",
+     1000000.0,
+     1252200.03
+    ],
+    [
+     "2020-06-18",
+     1000000.0,
+     1272059.21
+    ],
+    [
+     "2020-06-25",
+     1000000.0,
+     1296794.05
+    ],
+    [
+     "2020-07-02",
+     1000000.0,
+     1333063.8
+    ],
+    [
+     "2020-07-09",
+     1000000.0,
+     1368382.27
+    ],
+    [
+     "2020-07-17",
+     1000000.0,
+     1377182.13
+    ],
+    [
+     "2020-07-24",
+     1000000.0,
+     1414997.86
+    ],
+    [
+     "2020-07-31",
+     1000000.0,
+     1403462.86
+    ],
+    [
+     "2020-08-07",
+     1000000.0,
+     1419278.9
+    ],
+    [
+     "2020-08-14",
+     1000000.0,
+     1418208.68
+    ],
+    [
+     "2020-08-21",
+     1000000.0,
+     1440208.38
+    ],
+    [
+     "2020-08-28",
+     1000000.0,
+     1475051.18
+    ],
+    [
+     "2020-09-04",
+     1000000.0,
+     1440327.32
+    ],
+    [
+     "2020-09-11",
+     1000000.0,
+     1452337.91
+    ],
+    [
+     "2020-09-18",
+     1000000.0,
+     1458640.61
+    ],
+    [
+     "2020-09-25",
+     1000000.0,
+     1401679.17
+    ],
+    [
+     "2020-10-05",
+     1000000.0,
+     1455310.85
+    ],
+    [
+     "2020-10-12",
+     1000000.0,
+     1509775.03
+    ],
+    [
+     "2020-10-19",
+     1000000.0,
+     1507991.25
+    ],
+    [
+     "2020-10-26",
+     1000000.0,
+     1496099.51
+    ],
+    [
+     "2020-11-02",
+     1000000.0,
+     1478975.47
+    ],
+    [
+     "2020-11-09",
+     1000000.0,
+     1578390.32
+    ],
+    [
+     "2020-11-17",
+     1000000.0,
+     1633805.86
+    ],
+    [
+     "2020-11-24",
+     1000000.0,
+     1657470.48
+    ],
+    [
+     "2020-12-02",
+     1000000.0,
+     1664367.71
+    ],
+    [
+     "2020-12-09",
+     1000000.0,
+     1717285.91
+    ],
+    [
+     "2020-12-16",
+     1000000.0,
+     1734053.3
+    ],
+    [
+     "2020-12-23",
+     1000000.0,
+     1725728.94
+    ],
+    [
+     "2020-12-31",
+     1000000.0,
+     1772701.45
+    ],
+    [
+     "2021-01-07",
+     1000000.0,
+     1798030.73
+    ],
+    [
+     "2021-01-14",
+     995525.42,
+     1852257.02
+    ],
+    [
+     "2021-01-21",
+     995525.42,
+     1855348.99
+    ],
+    [
+     "2021-01-29",
+     995525.42,
+     1737382.97
+    ],
+    [
+     "2021-02-05",
+     995525.42,
+     1891380.94
+    ],
+    [
+     "2021-02-12",
+     995525.42,
+     1928483.11
+    ],
+    [
+     "2021-02-19",
+     995525.42,
+     1907672.57
+    ],
+    [
+     "2021-02-26",
+     995525.42,
+     1856894.79
+    ],
+    [
+     "2021-03-05",
+     995525.42,
+     1898634.91
+    ],
+    [
+     "2021-03-15",
+     995525.42,
+     1902202.47
+    ],
+    [
+     "2021-03-22",
+     995525.42,
+     1870927.14
+    ],
+    [
+     "2021-03-30",
+     995525.42,
+     1883889.09
+    ],
+    [
+     "2021-04-07",
+     995525.42,
+     1888645.89
+    ],
+    [
+     "2021-04-15",
+     995525.42,
+     1854278.6
+    ],
+    [
+     "2021-04-23",
+     995525.42,
+     1829662.79
+    ],
+    [
+     "2021-04-30",
+     995525.42,
+     1867002.84
+    ],
+    [
+     "2021-05-07",
+     995525.42,
+     1885197.19
+    ],
+    [
+     "2021-05-17",
+     995525.42,
+     1896970.07
+    ],
+    [
+     "2021-05-24",
+     995525.42,
+     1931574.89
+    ],
+    [
+     "2021-05-31",
+     995525.42,
+     1983422.88
+    ],
+    [
+     "2021-06-07",
+     995525.42,
+     2005303.81
+    ],
+    [
+     "2021-06-14",
+     995525.42,
+     2016363.04
+    ],
+    [
+     "2021-06-21",
+     995525.42,
+     2010536.21
+    ],
+    [
+     "2021-06-29",
+     1013089.86,
+     2013627.99
+    ],
+    [
+     "2021-07-06",
+     1010201.57,
+     2023617.01
+    ],
+    [
+     "2021-07-13",
+     994653.78,
+     2023617.01
+    ],
+    [
+     "2021-07-20",
+     975603.57,
+     2004233.42
+    ],
+    [
+     "2021-07-28",
+     954901.02,
+     2013746.85
+    ],
+    [
+     "2021-08-04",
+     970278.59,
+     2077129.83
+    ],
+    [
+     "2021-08-11",
+     936208.68,
+     2085454.01
+    ],
+    [
+     "2021-08-18",
+     955542.25,
+     2125766.99
+    ],
+    [
+     "2021-08-26",
+     956512.12,
+     2134804.83
+    ],
+    [
+     "2021-09-02",
+     962039.08,
+     2211387.65
+    ],
+    [
+     "2021-09-09",
+     978996.58,
+     2228749.49
+    ],
+    [
+     "2021-09-17",
+     1013044.03,
+     2257289.77
+    ],
+    [
+     "2021-09-24",
+     1013819.25,
+     2290705.52
+    ],
+    [
+     "2021-10-04",
+     997768.44,
+     2271678.67
+    ],
+    [
+     "2021-10-12",
+     998867.41,
+     2302954.0
+    ],
+    [
+     "2021-10-26",
+     1016576.98,
+     2344218.34
+    ],
+    [
+     "2021-11-04",
+     1022197.54,
+     2302121.49
+    ],
+    [
+     "2021-11-12",
+     1055002.58,
+     2324359.16
+    ],
+    [
+     "2021-11-22",
+     1010760.81,
+     2241949.32
+    ],
+    [
+     "2021-11-29",
+     1002768.69,
+     2194620.26
+    ],
+    [
+     "2021-12-06",
+     996882.32,
+     2176306.88
+    ],
+    [
+     "2021-12-13",
+     989958.63,
+     2234457.47
+    ],
+    [
+     "2021-12-21",
+     967859.23,
+     2157755.8
+    ],
+    [
+     "2021-12-28",
+     979435.2,
+     2215430.8
+    ],
+    [
+     "2022-01-04",
+     991128.14,
+     2288683.95
+    ],
+    [
+     "2022-01-12",
+     985961.24,
+     2333158.93
+    ],
+    [
+     "2022-01-19",
+     990348.49,
+     2309137.57
+    ],
+    [
+     "2022-01-28",
+     936761.13,
+     2201160.75
+    ],
+    [
+     "2022-02-04",
+     949702.58,
+     2254554.54
+    ],
+    [
+     "2022-02-11",
+     939815.87,
+     2235646.72
+    ],
+    [
+     "2022-02-18",
+     925424.25,
+     2219473.95
+    ],
+    [
+     "2022-02-28",
+     922501.12,
+     2162393.57
+    ],
+    [
+     "2022-03-09",
+     922501.12,
+     2104599.72
+    ],
+    [
+     "2022-03-16",
+     922501.12,
+     2184036.62
+    ],
+    [
+     "2022-03-24",
+     925067.32,
+     2212933.46
+    ],
+    [
+     "2022-03-31",
+     904973.62,
+     2245992.47
+    ],
+    [
+     "2022-04-07",
+     949925.33,
+     2274413.72
+    ],
+    [
+     "2022-04-18",
+     908191.22,
+     2214598.29
+    ],
+    [
+     "2022-04-25",
+     882829.37,
+     2186414.93
+    ],
+    [
+     "2022-05-02",
+     892067.24,
+     2201398.46
+    ],
+    [
+     "2022-05-10",
+     848138.31,
+     2094848.59
+    ],
+    [
+     "2022-05-17",
+     849363.99,
+     2098178.26
+    ],
+    [
+     "2022-05-24",
+     835146.23,
+     2082124.34
+    ],
+    [
+     "2022-05-31",
+     842520.42,
+     2138966.83
+    ],
+    [
+     "2022-06-07",
+     844661.62,
+     2123388.68
+    ],
+    [
+     "2022-06-14",
+     809544.85,
+     2037054.73
+    ],
+    [
+     "2022-06-21",
+     804376.36,
+     2024687.22
+    ],
+    [
+     "2022-06-28",
+     807715.65,
+     2053108.47
+    ],
+    [
+     "2022-07-05",
+     807715.65,
+     2045854.5
+    ],
+    [
+     "2022-07-13",
+     807715.65,
+     2069875.86
+    ],
+    [
+     "2022-07-20",
+     807715.65,
+     2134923.68
+    ],
+    [
+     "2022-07-27",
+     807715.65,
+     2159539.67
+    ],
+    [
+     "2022-08-03",
+     807715.65,
+     2248846.55
+    ],
+    [
+     "2022-08-12",
+     807715.65,
+     2293440.57
+    ],
+    [
+     "2022-08-22",
+     807715.65,
+     2270727.31
+    ],
+    [
+     "2022-08-29",
+     807715.65,
+     2252770.85
+    ],
+    [
+     "2022-09-06",
+     807715.65,
+     2288921.65
+    ],
+    [
+     "2022-09-14",
+     807715.65,
+     2333991.44
+    ],
+    [
+     "2022-09-21",
+     807715.65,
+     2301051.28
+    ],
+    [
+     "2022-09-28",
+     807715.65,
+     2193668.9
+    ],
+    [
+     "2022-10-06",
+     807715.65,
+     2246824.98
+    ],
+    [
+     "2022-10-13",
+     807715.65,
+     2214598.29
+    ],
+    [
+     "2022-10-20",
+     807715.65,
+     2276554.33
+    ],
+    [
+     "2022-10-31",
+     807715.65,
+     2333991.44
+    ],
+    [
+     "2022-11-07",
+     807715.65,
+     2361936.92
+    ],
+    [
+     "2022-11-16",
+     807715.65,
+     2388693.33
+    ],
+    [
+     "2022-11-23",
+     807715.65,
+     2372520.56
+    ],
+    [
+     "2022-11-30",
+     807715.65,
+     2434238.7
+    ],
+    [
+     "2022-12-07",
+     807715.65,
+     2412476.8
+    ],
+    [
+     "2022-12-14",
+     807715.65,
+     2430076.7
+    ],
+    [
+     "2022-12-21",
+     807715.65,
+     2371212.46
+    ],
+    [
+     "2022-12-28",
+     807715.65,
+     2354445.24
+    ],
+    [
+     "2023-01-05",
+     807715.65,
+     2343504.87
+    ],
+    [
+     "2023-01-13",
+     807715.65,
+     2338034.59
+    ],
+    [
+     "2023-01-20",
+     807715.65,
+     2348023.6
+    ],
+    [
+     "2023-01-30",
+     807715.65,
+     2298078.34
+    ],
+    [
+     "2023-02-07",
+     807715.65,
+     2307472.73
+    ],
+    [
+     "2023-02-14",
+     807715.65,
+     2330542.74
+    ],
+    [
+     "2023-02-21",
+     807715.65,
+     2321980.67
+    ],
+    [
+     "2023-02-28",
+     807715.65,
+     2255862.64
+    ],
+    [
+     "2023-03-08",
+     807715.65,
+     2306402.52
+    ],
+    [
+     "2023-03-15",
+     807715.65,
+     2213052.49
+    ],
+    [
+     "2023-03-22",
+     807715.65,
+     2234219.77
+    ],
+    [
+     "2023-03-29",
+     807715.65,
+     2224825.19
+    ],
+    [
+     "2023-04-10",
+     807715.65,
+     2290824.37
+    ],
+    [
+     "2023-04-18",
+     807715.65,
+     2297959.49
+    ],
+    [
+     "2023-04-25",
+     807715.65,
+     2308543.13
+    ],
+    [
+     "2023-05-03",
+     807715.65,
+     2350758.65
+    ],
+    [
+     "2023-05-10",
+     807715.65,
+     2378347.57
+    ],
+    [
+     "2023-05-18",
+     807715.65,
+     2367050.46
+    ],
+    [
+     "2023-05-25",
+     807715.65,
+     2386671.75
+    ],
+    [
+     "2023-06-01",
+     807715.65,
+     2413903.93
+    ],
+    [
+     "2023-06-08",
+     807715.65,
+     2431979.24
+    ],
+    [
+     "2023-06-15",
+     807715.65,
+     2441492.67
+    ],
+    [
+     "2023-06-22",
+     807715.65,
+     2452552.08
+    ],
+    [
+     "2023-06-30",
+     807715.65,
+     2504518.92
+    ],
+    [
+     "2023-07-07",
+     807715.65,
+     2529610.49
+    ],
+    [
+     "2023-07-14",
+     807715.65,
+     2554702.07
+    ],
+    [
+     "2023-07-21",
+     807715.65,
+     2586215.1
+    ],
+    [
+     "2023-07-28",
+     807715.65,
+     2572658.53
+    ],
+    [
+     "2023-08-04",
+     807715.65,
+     2557199.23
+    ],
+    [
+     "2023-08-11",
+     807715.65,
+     2549588.53
+    ],
+    [
+     "2023-08-21",
+     807715.65,
+     2538886.03
+    ],
+    [
+     "2023-08-28",
+     807715.65,
+     2531394.18
+    ],
+    [
+     "2023-09-04",
+     807715.65,
+     2563739.72
+    ],
+    [
+     "2023-09-12",
+     807715.65,
+     2618441.79
+    ],
+    [
+     "2023-09-20",
+     807715.65,
+     2611425.71
+    ],
+    [
+     "2023-09-27",
+     807715.65,
+     2587166.46
+    ],
+    [
+     "2023-10-05",
+     807715.65,
+     2563026.25
+    ],
+    [
+     "2023-10-12",
+     807715.65,
+     2599533.97
+    ],
+    [
+     "2023-10-19",
+     807715.65,
+     2576582.82
+    ],
+    [
+     "2023-10-30",
+     807715.65,
+     2515340.44
+    ],
+    [
+     "2023-11-06",
+     807715.65,
+     2551491.25
+    ],
+    [
+     "2023-11-15",
+     807715.65,
+     2580150.38
+    ],
+    [
+     "2023-11-22",
+     807715.65,
+     2598701.46
+    ],
+    [
+     "2023-11-30",
+     807715.65,
+     2641511.79
+    ],
+    [
+     "2023-12-07",
+     807715.65,
+     2744969.87
+    ],
+    [
+     "2023-12-14",
+     807715.65,
+     2782547.81
+    ],
+    [
+     "2023-12-21",
+     807715.65,
+     2789801.78
+    ],
+    [
+     "2023-12-29",
+     807715.65,
+     2849854.91
+    ],
+    [
+     "2024-01-05",
+     807715.65,
+     2850925.3
+    ],
+    [
+     "2024-01-12",
+     807715.65,
+     2874589.74
+    ],
+    [
+     "2024-01-19",
+     807715.65,
+     2843909.04
+    ],
+    [
+     "2024-01-29",
+     807715.65,
+     2854611.71
+    ],
+    [
+     "2024-02-05",
+     807715.65,
+     2856871.17
+    ],
+    [
+     "2024-02-12",
+     807715.65,
+     2845930.79
+    ],
+    [
+     "2024-02-19",
+     807715.65,
+     2913951.37
+    ],
+    [
+     "2024-02-26",
+     807715.65,
+     2911929.79
+    ],
+    [
+     "2024-03-04",
+     807715.65,
+     2947129.42
+    ],
+    [
+     "2024-03-12",
+     807715.65,
+     2942253.76
+    ],
+    [
+     "2024-03-19",
+     807715.65,
+     2873043.94
+    ],
+    [
+     "2024-03-28",
+     807715.65,
+     2936783.66
+    ],
+    [
+     "2024-04-05",
+     807715.65,
+     2961637.35
+    ],
+    [
+     "2024-04-15",
+     807715.65,
+     2935713.27
+    ],
+    [
+     "2024-04-23",
+     807715.65,
+     2947010.56
+    ],
+    [
+     "2024-04-30",
+     807715.65,
+     2973647.94
+    ],
+    [
+     "2024-05-08",
+     807715.65,
+     2940113.33
+    ],
+    [
+     "2024-05-15",
+     807715.65,
+     2930362.02
+    ],
+    [
+     "2024-05-22",
+     807715.65,
+     2977215.5
+    ],
+    [
+     "2024-05-29",
+     807715.65,
+     3001117.83
+    ],
+    [
+     "2024-06-05",
+     807715.65,
+     2988393.76
+    ],
+    [
+     "2024-06-12",
+     807715.65,
+     3084598.06
+    ],
+    [
+     "2024-06-20",
+     807715.65,
+     3112305.65
+    ],
+    [
+     "2024-06-27",
+     807715.65,
+     3174499.57
+    ],
+    [
+     "2024-07-04",
+     807715.65,
+     3217071.83
+    ],
+    [
+     "2024-07-11",
+     807715.65,
+     3219688.03
+    ],
+    [
+     "2024-07-19",
+     807715.65,
+     3249893.14
+    ],
+    [
+     "2024-07-26",
+     807715.65,
+     3282833.13
+    ],
+    [
+     "2024-08-02",
+     807715.65,
+     3278433.24
+    ],
+    [
+     "2024-08-09",
+     807715.65,
+     3229677.04
+    ],
+    [
+     "2024-08-19",
+     807715.65,
+     3263449.53
+    ],
+    [
+     "2024-08-26",
+     807715.65,
+     3315892.14
+    ],
+    [
+     "2024-09-02",
+     807715.65,
+     3346929.77
+    ],
+    [
+     "2024-09-09",
+     807715.65,
+     3302097.68
+    ],
+    [
+     "2024-09-17",
+     807715.65,
+     3375945.64
+    ],
+    [
+     "2024-09-24",
+     807715.65,
+     3440279.62
+    ],
+    [
+     "2024-10-01",
+     807715.65,
+     3428031.14
+    ],
+    [
+     "2024-10-09",
+     807715.65,
+     3314465.19
+    ],
+    [
+     "2024-10-16",
+     807715.65,
+     3311848.99
+    ],
+    [
+     "2024-10-23",
+     807715.65,
+     3247514.65
+    ],
+    [
+     "2024-10-30",
+     807715.65,
+     3236455.42
+    ],
+    [
+     "2024-11-07",
+     807715.65,
+     3219093.58
+    ],
+    [
+     "2024-11-14",
+     807715.65,
+     3134305.44
+    ],
+    [
+     "2024-11-25",
+     807715.65,
+     3219450.32
+    ],
+    [
+     "2024-12-02",
+     807715.65,
+     3227179.88
+    ],
+    [
+     "2024-12-09",
+     807715.65,
+     3271892.93
+    ],
+    [
+     "2024-12-16",
+     807715.65,
+     3275936.08
+    ],
+    [
+     "2024-12-23",
+     807715.65,
+     3159159.12
+    ],
+    [
+     "2024-12-31",
+     807715.65,
+     3145007.93
+    ],
+    [
+     "2025-01-08",
+     807715.65,
+     3150359.35
+    ],
+    [
+     "2025-01-15",
+     807715.65,
+     3086857.15
+    ],
+    [
+     "2025-01-23",
+     807715.65,
+     3086025.01
+    ],
+    [
+     "2025-01-30",
+     807715.65,
+     3094468.04
+    ],
+    [
+     "2025-02-06",
+     807715.65,
+     3143818.68
+    ],
+    [
+     "2025-02-13",
+     807715.65,
+     3070090.12
+    ],
+    [
+     "2025-02-20",
+     807715.65,
+     3054392.94
+    ],
+    [
+     "2025-02-28",
+     807715.65,
+     2954502.24
+    ],
+    [
+     "2025-03-07",
+     807715.65,
+     3006706.96
+    ],
+    [
+     "2025-03-18",
+     807715.65,
+     3042144.47
+    ],
+    [
+     "2025-03-25",
+     807715.65,
+     3148099.89
+    ],
+    [
+     "2025-04-02",
+     807715.65,
+     3111354.47
+    ],
+    [
+     "2025-04-09",
+     807715.65,
+     2985182.94
+    ],
+    [
+     "2025-04-21",
+     807715.65,
+     3207201.85
+    ],
+    [
+     "2025-04-28",
+     807715.65,
+     3233363.45
+    ],
+    [
+     "2025-06-20",
+     807715.65,
+     3347524.21
+    ],
+    [
+     "2025-06-27",
+     807715.65,
+     3424344.73
+    ],
+    [
+     "2025-07-04",
+     807715.65,
+     3402344.95
+    ],
+    [
+     "2025-07-11",
+     807715.65,
+     3366669.73
+    ],
+    [
+     "2025-07-18",
+     807715.65,
+     3346691.7
+    ],
+    [
+     "2025-07-25",
+     807715.65,
+     3330043.34
+    ],
+    [
+     "2025-08-01",
+     807715.65,
+     3298173.57
+    ],
+    [
+     "2025-08-11",
+     807715.65,
+     3297460.09
+    ],
+    [
+     "2025-08-19",
+     807715.65,
+     3352994.31
+    ],
+    [
+     "2025-08-26",
+     807715.65,
+     3318389.31
+    ],
+    [
+     "2025-09-03",
+     807715.65,
+     3317081.39
+    ],
+    [
+     "2025-09-10",
+     807715.65,
+     3351567.36
+    ],
+    [
+     "2025-09-17",
+     807715.65,
+     3400799.32
+    ],
+    [
+     "2025-09-24",
+     807715.65,
+     3363934.86
+    ],
+    [
+     "2025-10-01",
+     807715.65,
+     3335751.5
+    ],
+    [
+     "2025-10-09",
+     807715.65,
+     3377847.99
+    ],
+    [
+     "2025-10-16",
+     807715.65,
+     3433144.87
+    ],
+    [
+     "2025-10-24",
+     807715.65,
+     3460971.49
+    ],
+    [
+     "2025-10-31",
+     807715.65,
+     3461446.9
+    ],
+    [
+     "2025-11-10",
+     807715.65,
+     3442539.08
+    ],
+    [
+     "2025-11-17",
+     807715.65,
+     3495814.19
+    ],
+    [
+     "2025-11-24",
+     807715.65,
+     3487846.57
+    ],
+    [
+     "2025-12-01",
+     807715.65,
+     3521143.65
+    ]
+   ]
+  },
+  "HIGH+LOW": {
+   "total_return": -0.21415410388156875,
+   "cagr": -0.022796981104545866,
+   "max_dd": -0.3039665423705481,
+   "trades": 352,
+   "hit_rate": 0.32386363636363635,
+   "bench_total_return": 2.4937924388028043,
+   "bench_cagr": 0.1271670385397321,
+   "bench_max_dd": -0.3633661476577137,
+   "avg_exposure_positions": 0.5638678869876641,
+   "curve": [
+    [
+     "2015-06-22",
+     1000000.0,
+     1000000.0
+    ],
+    [
+     "2015-06-29",
+     1000000.0,
+     995029.26
+    ],
+    [
+     "2015-07-06",
+     1000000.0,
+     1021167.28
+    ],
+    [
+     "2015-07-13",
+     1000000.0,
+     1016327.41
+    ],
+    [
+     "2015-07-20",
+     1000000.0,
+     1035936.87
+    ],
+    [
+     "2015-07-27",
+     1000000.0,
+     1007729.63
+    ],
+    [
+     "2015-08-03",
+     1000000.0,
+     1030240.68
+    ],
+    [
+     "2015-08-10",
+     1000000.0,
+     1025591.04
+    ],
+    [
+     "2015-08-17",
+     1000000.0,
+     1016791.13
+    ],
+    [
+     "2015-08-24",
+     1000000.0,
+     943490.51
+    ],
+    [
+     "2015-08-31",
+     1000000.0,
+     961554.06
+    ],
+    [
+     "2015-09-07",
+     1000000.0,
+     911727.65
+    ],
+    [
+     "2015-09-14",
+     1000000.0,
+     945916.4
+    ],
+    [
+     "2015-09-22",
+     1000000.0,
+     938020.27
+    ],
+    [
+     "2015-09-30",
+     1000000.0,
+     953705.47
+    ],
+    [
+     "2015-10-08",
+     1000000.0,
+     975384.09
+    ],
+    [
+     "2015-10-15",
+     1000000.0,
+     981353.76
+    ],
+    [
+     "2015-10-23",
+     1000000.0,
+     995849.8
+    ],
+    [
+     "2015-10-30",
+     1000000.0,
+     973469.54
+    ],
+    [
+     "2015-11-06",
+     1000000.0,
+     957820.04
+    ],
+    [
+     "2015-11-16",
+     1000000.0,
+     942063.49
+    ],
+    [
+     "2015-11-23",
+     1000000.0,
+     946534.79
+    ],
+    [
+     "2015-12-01",
+     1000000.0,
+     956012.47
+    ],
+    [
+     "2015-12-08",
+     1000000.0,
+     928780.44
+    ],
+    [
+     "2015-12-15",
+     1000000.0,
+     924594.52
+    ],
+    [
+     "2015-12-22",
+     1000000.0,
+     937247.35
+    ],
+    [
+     "2015-12-30",
+     1000000.0,
+     948948.78
+    ],
+    [
+     "2016-01-06",
+     1000000.0,
+     933691.66
+    ],
+    [
+     "2016-01-13",
+     1000000.0,
+     911228.22
+    ],
+    [
+     "2016-01-20",
+     1000000.0,
+     880012.41
+    ],
+    [
+     "2016-01-28",
+     1000000.0,
+     892522.47
+    ],
+    [
+     "2016-02-04",
+     1000000.0,
+     889014.46
+    ],
+    [
+     "2016-02-11",
+     1000000.0,
+     842410.74
+    ],
+    [
+     "2016-02-22",
+     1000000.0,
+     869262.23
+    ],
+    [
+     "2016-02-29",
+     1000000.0,
+     842386.93
+    ],
+    [
+     "2016-03-08",
+     1000000.0,
+     900454.31
+    ],
+    [
+     "2016-03-15",
+     1000000.0,
+     900478.04
+    ],
+    [
+     "2016-03-22",
+     1000000.0,
+     934238.7
+    ],
+    [
+     "2016-03-31",
+     1000000.0,
+     940957.57
+    ],
+    [
+     "2016-04-07",
+     1000000.0,
+     909563.35
+    ],
+    [
+     "2016-04-18",
+     1000000.0,
+     951779.02
+    ],
+    [
+     "2016-04-26",
+     1000000.0,
+     958842.71
+    ],
+    [
+     "2016-05-03",
+     1000000.0,
+     935344.63
+    ],
+    [
+     "2016-05-10",
+     1000000.0,
+     949341.23
+    ],
+    [
+     "2016-05-17",
+     1000000.0,
+     949495.82
+    ],
+    [
+     "2016-05-24",
+     1000000.0,
+     932466.85
+    ],
+    [
+     "2016-05-31",
+     1000000.0,
+     983066.18
+    ],
+    [
+     "2016-06-07",
+     1000000.0,
+     996575.17
+    ],
+    [
+     "2016-06-14",
+     1000000.0,
+     983113.72
+    ],
+    [
+     "2016-06-21",
+     1000000.0,
+     991271.51
+    ],
+    [
+     "2016-06-28",
+     1000000.0,
+     980675.93
+    ],
+    [
+     "2016-07-05",
+     1000000.0,
+     1006588.07
+    ],
+    [
+     "2016-07-13",
+     1000000.0,
+     1029206.11
+    ],
+    [
+     "2016-07-20",
+     1000000.0,
+     1036353.05
+    ],
+    [
+     "2016-07-27",
+     1000000.0,
+     1042857.87
+    ],
+    [
+     "2016-08-03",
+     1000000.0,
+     1035247.13
+    ],
+    [
+     "2016-08-10",
+     1000000.0,
+     1041811.39
+    ],
+    [
+     "2016-08-18",
+     1000000.0,
+     1049541.02
+    ],
+    [
+     "2016-08-25",
+     1000000.0,
+     1043464.29
+    ],
+    [
+     "2016-09-01",
+     1000000.0,
+     1063525.72
+    ],
+    [
+     "2016-09-09",
+     1000000.0,
+     1077117.96
+    ],
+    [
+     "2016-09-19",
+     1000000.0,
+     1067378.63
+    ],
+    [
+     "2016-09-26",
+     1000000.0,
+     1060992.77
+    ],
+    [
+     "2016-10-03",
+     1000000.0,
+     1060457.63
+    ],
+    [
+     "2016-10-10",
+     1000000.0,
+     1057853.33
+    ],
+    [
+     "2016-10-19",
+     1000000.0,
+     1049017.78
+    ],
+    [
+     "2016-10-26",
+     1000000.0,
+     1045604.86
+    ],
+    [
+     "2016-11-03",
+     1000000.0,
+     1035401.73
+    ],
+    [
+     "2016-11-10",
+     1000000.0,
+     1040907.61
+    ],
+    [
+     "2016-11-18",
+     1000000.0,
+     983220.78
+    ],
+    [
+     "2016-11-25",
+     1012177.19,
+     985206.68
+    ],
+    [
+     "2016-12-02",
+     1010873.29,
+     982531.03
+    ],
+    [
+     "2016-12-09",
+     1017097.34,
+     1001105.92
+    ],
+    [
+     "2016-12-16",
+     1011253.47,
+     987489.94
+    ],
+    [
+     "2016-12-23",
+     1008117.63,
+     970912.86
+    ],
+    [
+     "2016-12-30",
+     1008117.63,
+     992829.32
+    ],
+    [
+     "2017-01-06",
+     1008117.63,
+     1001664.87
+    ],
+    [
+     "2017-01-13",
+     1008117.63,
+     1017944.66
+    ],
+    [
+     "2017-01-20",
+     1008117.63,
+     1012022.6
+    ],
+    [
+     "2017-01-30",
+     1008117.63,
+     1045759.46
+    ],
+    [
+     "2017-02-06",
+     1008117.63,
+     1066201.36
+    ],
+    [
+     "2017-02-13",
+     1008117.63,
+     1066688.89
+    ],
+    [
+     "2017-02-20",
+     1008117.63,
+     1076190.37
+    ],
+    [
+     "2017-02-28",
+     1008117.63,
+     1078164.44
+    ],
+    [
+     "2017-03-07",
+     1008117.63,
+     1085834.56
+    ],
+    [
+     "2017-03-15",
+     1008117.63,
+     1102340.29
+    ],
+    [
+     "2017-03-22",
+     1008117.63,
+     1097310.11
+    ],
+    [
+     "2017-03-29",
+     1008117.63,
+     1108738.05
+    ],
+    [
+     "2017-04-06",
+     1008117.63,
+     1124256.76
+    ],
+    [
+     "2017-04-13",
+     1008117.63,
+     1111948.84
+    ],
+    [
+     "2017-04-21",
+     1008117.63,
+     1107263.49
+    ],
+    [
+     "2017-04-28",
+     1008117.63,
+     1129572.4
+    ],
+    [
+     "2017-05-08",
+     1008117.63,
+     1130036.2
+    ],
+    [
+     "2017-05-15",
+     1008117.63,
+     1145233.8
+    ],
+    [
+     "2017-05-22",
+     1008117.63,
+     1145935.44
+    ],
+    [
+     "2017-05-29",
+     1008117.63,
+     1165735.14
+    ],
+    [
+     "2017-06-05",
+     1008117.63,
+     1176616.11
+    ],
+    [
+     "2017-06-12",
+     1008117.63,
+     1169255.13
+    ],
+    [
+     "2017-06-19",
+     1008117.63,
+     1175212.9
+    ],
+    [
+     "2017-06-27",
+     1008117.63,
+     1157624.97
+    ],
+    [
+     "2017-07-04",
+     1008117.63,
+     1171431.33
+    ],
+    [
+     "2017-07-11",
+     1008117.63,
+     1193740.25
+    ],
+    [
+     "2017-07-18",
+     1008117.63,
+     1201196.32
+    ],
+    [
+     "2017-07-25",
+     1008117.63,
+     1218879.32
+    ],
+    [
+     "2017-08-01",
+     1008117.63,
+     1233637.01
+    ],
+    [
+     "2017-08-08",
+     1008117.63,
+     1223802.52
+    ],
+    [
+     "2017-08-16",
+     1008117.63,
+     1213956.2
+    ],
+    [
+     "2017-08-23",
+     1008117.63,
+     1207380.03
+    ],
+    [
+     "2017-08-31",
+     1008117.63,
+     1214776.73
+    ],
+    [
+     "2017-09-07",
+     1008117.63,
+     1217143.18
+    ],
+    [
+     "2017-09-14",
+     1008117.63,
+     1233934.3
+    ],
+    [
+     "2017-09-21",
+     1008117.63,
+     1236847.72
+    ],
+    [
+     "2017-09-28",
+     1008117.63,
+     1201124.97
+    ],
+    [
+     "2017-10-06",
+     1008117.63,
+     1225776.59
+    ],
+    [
+     "2017-10-13",
+     1008117.63,
+     1248311.38
+    ],
+    [
+     "2017-10-23",
+     1008117.63,
+     1250582.74
+    ],
+    [
+     "2017-10-30",
+     1008117.63,
+     1271809.46
+    ],
+    [
+     "2017-11-06",
+     1008117.63,
+     1280371.45
+    ],
+    [
+     "2017-11-13",
+     1008117.63,
+     1255862.6
+    ],
+    [
+     "2017-11-20",
+     1008117.63,
+     1262700.35
+    ],
+    [
+     "2017-11-27",
+     1008117.63,
+     1272237.55
+    ],
+    [
+     "2017-12-04",
+     1008117.63,
+     1245005.44
+    ],
+    [
+     "2017-12-11",
+     1008117.63,
+     1264008.56
+    ],
+    [
+     "2017-12-18",
+     1008117.63,
+     1271535.97
+    ],
+    [
+     "2017-12-26",
+     1008117.63,
+     1287649.34
+    ],
+    [
+     "2018-01-02",
+     1008117.63,
+     1277898.03
+    ],
+    [
+     "2018-01-09",
+     1008117.63,
+     1302038.31
+    ],
+    [
+     "2018-01-16",
+     1008117.63,
+     1312598.18
+    ],
+    [
+     "2018-01-23",
+     1008117.63,
+     1357905.67
+    ],
+    [
+     "2018-01-31",
+     1008117.63,
+     1350235.41
+    ],
+    [
+     "2018-02-07",
+     1008117.63,
+     1288885.98
+    ],
+    [
+     "2018-02-15",
+     1008117.63,
+     1298756.18
+    ],
+    [
+     "2018-02-22",
+     1008117.63,
+     1277921.83
+    ],
+    [
+     "2018-03-01",
+     1008117.63,
+     1285722.74
+    ],
+    [
+     "2018-03-09",
+     1008117.63,
+     1259382.65
+    ],
+    [
+     "2018-03-16",
+     1008117.63,
+     1256695.11
+    ],
+    [
+     "2018-03-23",
+     1008117.63,
+     1232911.63
+    ],
+    [
+     "2018-04-03",
+     1008117.63,
+     1263734.92
+    ],
+    [
+     "2018-04-10",
+     1008117.63,
+     1279610.51
+    ],
+    [
+     "2018-04-17",
+     1008117.63,
+     1295141.04
+    ],
+    [
+     "2018-04-24",
+     1008117.63,
+     1305415.52
+    ],
+    [
+     "2018-05-02",
+     1008117.63,
+     1317259.65
+    ],
+    [
+     "2018-05-09",
+     1008117.63,
+     1322634.74
+    ],
+    [
+     "2018-05-16",
+     1008117.63,
+     1322278.07
+    ],
+    [
+     "2018-05-23",
+     1008117.63,
+     1282690.43
+    ],
+    [
+     "2018-05-30",
+     1008117.63,
+     1311646.78
+    ],
+    [
+     "2018-06-06",
+     1008117.63,
+     1319935.29
+    ],
+    [
+     "2018-06-13",
+     1008117.63,
+     1338605.4
+    ],
+    [
+     "2018-06-20",
+     1008117.63,
+     1331458.46
+    ],
+    [
+     "2018-06-27",
+     1008117.63,
+     1317319.17
+    ],
+    [
+     "2018-07-04",
+     1008117.63,
+     1330388.17
+    ],
+    [
+     "2018-07-11",
+     1008117.63,
+     1352399.79
+    ],
+    [
+     "2018-07-18",
+     1008117.63,
+     1357061.41
+    ],
+    [
+     "2018-07-25",
+     1008117.63,
+     1378478.29
+    ],
+    [
+     "2018-08-01",
+     1008117.63,
+     1404699.63
+    ],
+    [
+     "2018-08-08",
+     1008117.63,
+     1417150.25
+    ],
+    [
+     "2018-08-16",
+     1008117.63,
+     1412179.58
+    ],
+    [
+     "2018-08-24",
+     1008117.63,
+     1434215.01
+    ],
+    [
+     "2018-08-31",
+     1008117.63,
+     1449602.85
+    ],
+    [
+     "2018-09-07",
+     1008117.63,
+     1439601.85
+    ],
+    [
+     "2018-09-19",
+     1008117.63,
+     1398587.26
+    ],
+    [
+     "2018-09-27",
+     1008117.63,
+     1363328.23
+    ],
+    [
+     "2018-10-05",
+     1008117.63,
+     1284105.48
+    ],
+    [
+     "2018-10-12",
+     1008117.63,
+     1303132.26
+    ],
+    [
+     "2018-10-22",
+     1008117.63,
+     1274199.71
+    ],
+    [
+     "2018-10-29",
+     1008117.63,
+     1274401.92
+    ],
+    [
+     "2018-11-05",
+     1008117.63,
+     1309851.12
+    ],
+    [
+     "2018-11-13",
+     1008117.63,
+     1317414.25
+    ],
+    [
+     "2018-11-20",
+     1008117.63,
+     1326261.78
+    ],
+    [
+     "2018-11-28",
+     1008117.63,
+     1331387.04
+    ],
+    [
+     "2018-12-05",
+     1008117.63,
+     1339532.85
+    ],
+    [
+     "2018-12-12",
+     1008117.63,
+     1333884.27
+    ],
+    [
+     "2018-12-19",
+     1008117.63,
+     1362079.68
+    ],
+    [
+     "2018-12-27",
+     1008117.63,
+     1343564.17
+    ],
+    [
+     "2019-01-03",
+     1008117.63,
+     1329912.47
+    ],
+    [
+     "2019-01-10",
+     1008117.63,
+     1346715.51
+    ],
+    [
+     "2019-01-17",
+     1008117.63,
+     1357418.07
+    ],
+    [
+     "2019-01-24",
+     1008117.63,
+     1349367.34
+    ],
+    [
+     "2019-01-31",
+     1008117.63,
+     1349343.53
+    ],
+    [
+     "2019-02-07",
+     1008117.63,
+     1375850.26
+    ],
+    [
+     "2019-02-14",
+     1008117.63,
+     1342054.04
+    ],
+    [
+     "2019-02-21",
+     1008117.63,
+     1340995.66
+    ],
+    [
+     "2019-02-28",
+     1008117.63,
+     1348047.38
+    ],
+    [
+     "2019-03-08",
+     1008117.63,
+     1377253.55
+    ],
+    [
+     "2019-03-15",
+     1008117.63,
+     1425664.77
+    ],
+    [
+     "2019-03-25",
+     1008117.63,
+     1412857.35
+    ],
+    [
+     "2019-04-01",
+     1008117.63,
+     1451743.42
+    ],
+    [
+     "2019-04-08",
+     1008117.63,
+     1450233.14
+    ],
+    [
+     "2019-04-15",
+     1008117.63,
+     1461244.9
+    ],
+    [
+     "2019-04-24",
+     1008117.63,
+     1461922.67
+    ],
+    [
+     "2019-05-03",
+     1008117.63,
+     1462576.77
+    ],
+    [
+     "2019-05-10",
+     1008117.63,
+     1409147.13
+    ],
+    [
+     "2019-05-17",
+     1008117.63,
+     1422596.76
+    ],
+    [
+     "2019-05-24",
+     1008117.63,
+     1481139.76
+    ],
+    [
+     "2019-05-31",
+     1008117.63,
+     1489428.26
+    ],
+    [
+     "2019-06-10",
+     1008117.63,
+     1494482.25
+    ],
+    [
+     "2019-06-17",
+     1008117.63,
+     1463670.72
+    ],
+    [
+     "2019-06-24",
+     1008117.63,
+     1467511.87
+    ],
+    [
+     "2019-07-01",
+     1008117.63,
+     1485682.34
+    ],
+    [
+     "2019-07-08",
+     1008117.63,
+     1450126.01
+    ],
+    [
+     "2019-07-15",
+     1008117.63,
+     1453360.68
+    ],
+    [
+     "2019-07-22",
+     1008117.63,
+     1425759.85
+    ],
+    [
+     "2019-07-29",
+     1008117.63,
+     1407506.06
+    ],
+    [
+     "2019-08-05",
+     1008117.63,
+     1369333.61
+    ],
+    [
+     "2019-08-13",
+     1008117.63,
+     1376623.26
+    ],
+    [
+     "2019-08-21",
+     1008117.63,
+     1375600.58
+    ],
+    [
+     "2019-08-28",
+     1008117.63,
+     1389692.26
+    ],
+    [
+     "2019-09-05",
+     1008117.63,
+     1367300.17
+    ],
+    [
+     "2019-09-13",
+     1008117.63,
+     1395031.64
+    ],
+    [
+     "2019-09-20",
+     1008117.63,
+     1421621.55
+    ],
+    [
+     "2019-09-27",
+     1008117.63,
+     1451909.77
+    ],
+    [
+     "2019-10-07",
+     1008117.63,
+     1398099.66
+    ],
+    [
+     "2019-10-15",
+     1008117.63,
+     1437390.01
+    ],
+    [
+     "2019-10-23",
+     1008117.63,
+     1462624.24
+    ],
+    [
+     "2019-10-31",
+     1008117.63,
+     1492389.3
+    ],
+    [
+     "2019-11-07",
+     1008117.63,
+     1510001.03
+    ],
+    [
+     "2019-11-15",
+     1008117.63,
+     1498882.14
+    ],
+    [
+     "2019-11-22",
+     1008117.63,
+     1503615.17
+    ],
+    [
+     "2019-11-29",
+     1008117.63,
+     1516351.18
+    ],
+    [
+     "2019-12-06",
+     1008117.63,
+     1501058.42
+    ],
+    [
+     "2019-12-13",
+     1008117.63,
+     1521024.69
+    ],
+    [
+     "2019-12-20",
+     1008117.63,
+     1549969.07
+    ],
+    [
+     "2019-12-30",
+     1008117.63,
+     1549017.71
+    ],
+    [
+     "2020-01-06",
+     1008117.63,
+     1514650.68
+    ],
+    [
+     "2020-01-13",
+     1008117.63,
+     1550801.58
+    ],
+    [
+     "2020-01-20",
+     1008117.63,
+     1543309.73
+    ],
+    [
+     "2020-01-27",
+     1008117.63,
+     1530823.36
+    ],
+    [
+     "2020-02-03",
+     1008117.63,
+     1479570.0
+    ],
+    [
+     "2020-02-10",
+     1008117.63,
+     1521072.23
+    ],
+    [
+     "2020-02-17",
+     1008117.63,
+     1520239.72
+    ],
+    [
+     "2020-02-25",
+     1008117.63,
+     1490510.38
+    ],
+    [
+     "2020-03-03",
+     1008117.63,
+     1431765.26
+    ],
+    [
+     "2020-03-11",
+     1008117.63,
+     1323669.31
+    ],
+    [
+     "2020-03-18",
+     1008117.63,
+     1142558.2
+    ],
+    [
+     "2020-03-25",
+     1008117.63,
+     1063834.86
+    ],
+    [
+     "2020-04-01",
+     1008117.63,
+     1062526.76
+    ],
+    [
+     "2020-04-13",
+     1008117.63,
+     1137088.01
+    ],
+    [
+     "2020-04-21",
+     1008117.63,
+     1136850.12
+    ],
+    [
+     "2020-04-28",
+     1008117.63,
+     1181444.14
+    ],
+    [
+     "2020-05-06",
+     1008117.63,
+     1171336.18
+    ],
+    [
+     "2020-05-13",
+     1008117.63,
+     1185487.38
+    ],
+    [
+     "2020-05-20",
+     1008117.63,
+     1144579.77
+    ],
+    [
+     "2020-05-28",
+     1008117.63,
+     1193573.76
+    ],
+    [
+     "2020-06-04",
+     1008117.63,
+     1263734.94
+    ],
+    [
+     "2020-06-11",
+     1008117.63,
+     1252200.03
+    ],
+    [
+     "2020-06-18",
+     1008117.63,
+     1272059.21
+    ],
+    [
+     "2020-06-25",
+     1008117.63,
+     1296794.05
+    ],
+    [
+     "2020-07-02",
+     1008117.63,
+     1333063.8
+    ],
+    [
+     "2020-07-09",
+     1008117.63,
+     1368382.27
+    ],
+    [
+     "2020-07-17",
+     1008117.63,
+     1377182.13
+    ],
+    [
+     "2020-07-24",
+     1008117.63,
+     1414997.86
+    ],
+    [
+     "2020-07-31",
+     1008117.63,
+     1403462.86
+    ],
+    [
+     "2020-08-07",
+     1008117.63,
+     1419278.9
+    ],
+    [
+     "2020-08-14",
+     1008117.63,
+     1418208.68
+    ],
+    [
+     "2020-08-21",
+     1008117.63,
+     1440208.38
+    ],
+    [
+     "2020-08-28",
+     1008117.63,
+     1475051.18
+    ],
+    [
+     "2020-09-04",
+     1008117.63,
+     1440327.32
+    ],
+    [
+     "2020-09-11",
+     1008117.63,
+     1452337.91
+    ],
+    [
+     "2020-09-18",
+     1008117.63,
+     1458640.61
+    ],
+    [
+     "2020-09-25",
+     1008117.63,
+     1401679.17
+    ],
+    [
+     "2020-10-05",
+     1008117.63,
+     1455310.85
+    ],
+    [
+     "2020-10-12",
+     1008117.63,
+     1509775.03
+    ],
+    [
+     "2020-10-19",
+     1008117.63,
+     1507991.25
+    ],
+    [
+     "2020-10-26",
+     1008117.63,
+     1496099.51
+    ],
+    [
+     "2020-11-02",
+     1008117.63,
+     1478975.47
+    ],
+    [
+     "2020-11-09",
+     1008117.63,
+     1578390.32
+    ],
+    [
+     "2020-11-17",
+     1008117.63,
+     1633805.86
+    ],
+    [
+     "2020-11-24",
+     1008117.63,
+     1657470.48
+    ],
+    [
+     "2020-12-02",
+     1008117.63,
+     1664367.71
+    ],
+    [
+     "2020-12-09",
+     1008117.63,
+     1717285.91
+    ],
+    [
+     "2020-12-16",
+     1008117.63,
+     1734053.3
+    ],
+    [
+     "2020-12-23",
+     1008117.63,
+     1725728.94
+    ],
+    [
+     "2020-12-31",
+     1008117.63,
+     1772701.45
+    ],
+    [
+     "2021-01-07",
+     999384.24,
+     1798030.73
+    ],
+    [
+     "2021-01-14",
+     1024825.56,
+     1852257.02
+    ],
+    [
+     "2021-01-21",
+     1016478.73,
+     1855348.99
+    ],
+    [
+     "2021-01-29",
+     1016478.73,
+     1737382.97
+    ],
+    [
+     "2021-02-05",
+     1016478.73,
+     1891380.94
+    ],
+    [
+     "2021-02-12",
+     1016478.73,
+     1928483.11
+    ],
+    [
+     "2021-02-19",
+     1016478.73,
+     1907672.57
+    ],
+    [
+     "2021-02-26",
+     1016478.73,
+     1856894.79
+    ],
+    [
+     "2021-03-05",
+     1016478.73,
+     1898634.91
+    ],
+    [
+     "2021-03-15",
+     1016478.73,
+     1902202.47
+    ],
+    [
+     "2021-03-22",
+     1016478.73,
+     1870927.14
+    ],
+    [
+     "2021-03-30",
+     1016478.73,
+     1883889.09
+    ],
+    [
+     "2021-04-07",
+     1016478.73,
+     1888645.89
+    ],
+    [
+     "2021-04-15",
+     1016478.73,
+     1854278.6
+    ],
+    [
+     "2021-04-23",
+     1016478.73,
+     1829662.79
+    ],
+    [
+     "2021-04-30",
+     1016478.73,
+     1867002.84
+    ],
+    [
+     "2021-05-07",
+     1016478.73,
+     1885197.19
+    ],
+    [
+     "2021-05-17",
+     1016478.73,
+     1896970.07
+    ],
+    [
+     "2021-05-24",
+     1016478.73,
+     1931574.89
+    ],
+    [
+     "2021-05-31",
+     1016478.73,
+     1983422.88
+    ],
+    [
+     "2021-06-07",
+     1016478.73,
+     2005303.81
+    ],
+    [
+     "2021-06-14",
+     1016478.73,
+     2016363.04
+    ],
+    [
+     "2021-06-21",
+     1016478.73,
+     2010536.21
+    ],
+    [
+     "2021-06-29",
+     1023964.67,
+     2013627.99
+    ],
+    [
+     "2021-07-06",
+     1015366.83,
+     2023617.01
+    ],
+    [
+     "2021-07-13",
+     994482.79,
+     2023617.01
+    ],
+    [
+     "2021-07-20",
+     1004629.84,
+     2004233.42
+    ],
+    [
+     "2021-07-28",
+     990974.95,
+     2013746.85
+    ],
+    [
+     "2021-08-04",
+     1008876.08,
+     2077129.83
+    ],
+    [
+     "2021-08-11",
+     955294.86,
+     2085454.01
+    ],
+    [
+     "2021-08-18",
+     1004394.8,
+     2125766.99
+    ],
+    [
+     "2021-08-26",
+     1002125.7,
+     2134804.83
+    ],
+    [
+     "2021-09-02",
+     1021711.45,
+     2211387.65
+    ],
+    [
+     "2021-09-09",
+     1025240.48,
+     2228749.49
+    ],
+    [
+     "2021-09-17",
+     1052828.85,
+     2257289.77
+    ],
+    [
+     "2021-09-24",
+     1082322.27,
+     2290705.52
+    ],
+    [
+     "2021-10-04",
+     1075806.63,
+     2271678.67
+    ],
+    [
+     "2021-10-12",
+     1077753.55,
+     2302954.0
+    ],
+    [
+     "2021-10-26",
+     1093154.84,
+     2344218.34
+    ],
+    [
+     "2021-11-04",
+     1075386.89,
+     2302121.49
+    ],
+    [
+     "2021-11-12",
+     1102343.96,
+     2324359.16
+    ],
+    [
+     "2021-11-22",
+     1042124.87,
+     2241949.32
+    ],
+    [
+     "2021-11-29",
+     991717.3,
+     2194620.26
+    ],
+    [
+     "2021-12-06",
+     990572.16,
+     2176306.88
+    ],
+    [
+     "2021-12-13",
+     1020886.49,
+     2234457.47
+    ],
+    [
+     "2021-12-21",
+     999361.43,
+     2157755.8
+    ],
+    [
+     "2021-12-28",
+     1022981.62,
+     2215430.8
+    ],
+    [
+     "2022-01-04",
+     1034983.78,
+     2288683.95
+    ],
+    [
+     "2022-01-12",
+     1029508.64,
+     2333158.93
+    ],
+    [
+     "2022-01-19",
+     1034124.58,
+     2309137.57
+    ],
+    [
+     "2022-01-28",
+     978248.08,
+     2201160.75
+    ],
+    [
+     "2022-02-04",
+     991906.53,
+     2254554.54
+    ],
+    [
+     "2022-02-11",
+     981641.2,
+     2235646.72
+    ],
+    [
+     "2022-02-18",
+     966619.27,
+     2219473.95
+    ],
+    [
+     "2022-02-28",
+     963581.5,
+     2162393.57
+    ],
+    [
+     "2022-03-09",
+     963581.5,
+     2104599.72
+    ],
+    [
+     "2022-03-16",
+     963581.5,
+     2184036.62
+    ],
+    [
+     "2022-03-24",
+     966265.8,
+     2212933.46
+    ],
+    [
+     "2022-03-31",
+     945204.81,
+     2245992.47
+    ],
+    [
+     "2022-04-07",
+     992057.56,
+     2274413.72
+    ],
+    [
+     "2022-04-18",
+     948509.16,
+     2214598.29
+    ],
+    [
+     "2022-04-25",
+     922021.29,
+     2186414.93
+    ],
+    [
+     "2022-05-02",
+     931606.47,
+     2201398.46
+    ],
+    [
+     "2022-05-10",
+     885764.0,
+     2094848.59
+    ],
+    [
+     "2022-05-17",
+     887041.84,
+     2098178.26
+    ],
+    [
+     "2022-05-24",
+     872216.28,
+     2082124.34
+    ],
+    [
+     "2022-05-31",
+     879955.15,
+     2138966.83
+    ],
+    [
+     "2022-06-07",
+     882193.59,
+     2123388.68
+    ],
+    [
+     "2022-06-14",
+     845563.22,
+     2037054.73
+    ],
+    [
+     "2022-06-21",
+     840248.79,
+     2024687.22
+    ],
+    [
+     "2022-06-28",
+     843780.22,
+     2053108.47
+    ],
+    [
+     "2022-07-05",
+     843780.22,
+     2045854.5
+    ],
+    [
+     "2022-07-13",
+     843780.22,
+     2069875.86
+    ],
+    [
+     "2022-07-20",
+     843780.22,
+     2134923.68
+    ],
+    [
+     "2022-07-27",
+     843780.22,
+     2159539.67
+    ],
+    [
+     "2022-08-03",
+     843780.22,
+     2248846.55
+    ],
+    [
+     "2022-08-12",
+     843780.22,
+     2293440.57
+    ],
+    [
+     "2022-08-22",
+     843780.22,
+     2270727.31
+    ],
+    [
+     "2022-08-29",
+     843780.22,
+     2252770.85
+    ],
+    [
+     "2022-09-06",
+     843780.22,
+     2288921.65
+    ],
+    [
+     "2022-09-14",
+     843780.22,
+     2333991.44
+    ],
+    [
+     "2022-09-21",
+     843780.22,
+     2301051.28
+    ],
+    [
+     "2022-09-28",
+     843780.22,
+     2193668.9
+    ],
+    [
+     "2022-10-06",
+     843780.22,
+     2246824.98
+    ],
+    [
+     "2022-10-13",
+     843780.22,
+     2214598.29
+    ],
+    [
+     "2022-10-20",
+     843780.22,
+     2276554.33
+    ],
+    [
+     "2022-10-31",
+     843780.22,
+     2333991.44
+    ],
+    [
+     "2022-11-07",
+     843780.22,
+     2361936.92
+    ],
+    [
+     "2022-11-16",
+     843780.22,
+     2388693.33
+    ],
+    [
+     "2022-11-23",
+     843780.22,
+     2372520.56
+    ],
+    [
+     "2022-11-30",
+     843780.22,
+     2434238.7
+    ],
+    [
+     "2022-12-07",
+     843780.22,
+     2412476.8
+    ],
+    [
+     "2022-12-14",
+     843780.22,
+     2430076.7
+    ],
+    [
+     "2022-12-21",
+     843780.22,
+     2371212.46
+    ],
+    [
+     "2022-12-28",
+     843780.22,
+     2354445.24
+    ],
+    [
+     "2023-01-05",
+     843780.22,
+     2343504.87
+    ],
+    [
+     "2023-01-13",
+     843780.22,
+     2338034.59
+    ],
+    [
+     "2023-01-20",
+     843780.22,
+     2348023.6
+    ],
+    [
+     "2023-01-30",
+     843780.22,
+     2298078.34
+    ],
+    [
+     "2023-02-07",
+     843780.22,
+     2307472.73
+    ],
+    [
+     "2023-02-14",
+     843780.22,
+     2330542.74
+    ],
+    [
+     "2023-02-21",
+     843780.22,
+     2321980.67
+    ],
+    [
+     "2023-02-28",
+     843780.22,
+     2255862.64
+    ],
+    [
+     "2023-03-08",
+     843780.22,
+     2306402.52
+    ],
+    [
+     "2023-03-15",
+     843780.22,
+     2213052.49
+    ],
+    [
+     "2023-03-22",
+     843780.22,
+     2234219.77
+    ],
+    [
+     "2023-03-29",
+     843780.22,
+     2224825.19
+    ],
+    [
+     "2023-04-10",
+     843780.22,
+     2290824.37
+    ],
+    [
+     "2023-04-18",
+     843780.22,
+     2297959.49
+    ],
+    [
+     "2023-04-25",
+     843780.22,
+     2308543.13
+    ],
+    [
+     "2023-05-03",
+     843780.22,
+     2350758.65
+    ],
+    [
+     "2023-05-10",
+     843780.22,
+     2378347.57
+    ],
+    [
+     "2023-05-18",
+     843780.22,
+     2367050.46
+    ],
+    [
+     "2023-05-25",
+     843780.22,
+     2386671.75
+    ],
+    [
+     "2023-06-01",
+     843780.22,
+     2413903.93
+    ],
+    [
+     "2023-06-08",
+     843780.22,
+     2431979.24
+    ],
+    [
+     "2023-06-15",
+     843780.22,
+     2441492.67
+    ],
+    [
+     "2023-06-22",
+     843780.22,
+     2452552.08
+    ],
+    [
+     "2023-06-30",
+     843780.22,
+     2504518.92
+    ],
+    [
+     "2023-07-07",
+     843780.22,
+     2529610.49
+    ],
+    [
+     "2023-07-14",
+     843780.22,
+     2554702.07
+    ],
+    [
+     "2023-07-21",
+     843780.22,
+     2586215.1
+    ],
+    [
+     "2023-07-28",
+     843780.22,
+     2572658.53
+    ],
+    [
+     "2023-08-04",
+     843780.22,
+     2557199.23
+    ],
+    [
+     "2023-08-11",
+     843780.22,
+     2549588.53
+    ],
+    [
+     "2023-08-21",
+     843780.22,
+     2538886.03
+    ],
+    [
+     "2023-08-28",
+     843780.22,
+     2531394.18
+    ],
+    [
+     "2023-09-04",
+     843780.22,
+     2563739.72
+    ],
+    [
+     "2023-09-12",
+     843780.22,
+     2618441.79
+    ],
+    [
+     "2023-09-20",
+     843780.22,
+     2611425.71
+    ],
+    [
+     "2023-09-27",
+     843780.22,
+     2587166.46
+    ],
+    [
+     "2023-10-05",
+     843780.22,
+     2563026.25
+    ],
+    [
+     "2023-10-12",
+     843780.22,
+     2599533.97
+    ],
+    [
+     "2023-10-19",
+     843780.22,
+     2576582.82
+    ],
+    [
+     "2023-10-30",
+     843780.22,
+     2515340.44
+    ],
+    [
+     "2023-11-06",
+     843780.22,
+     2551491.25
+    ],
+    [
+     "2023-11-15",
+     843780.22,
+     2580150.38
+    ],
+    [
+     "2023-11-22",
+     843780.22,
+     2598701.46
+    ],
+    [
+     "2023-11-30",
+     843780.22,
+     2641511.79
+    ],
+    [
+     "2023-12-07",
+     843780.22,
+     2744969.87
+    ],
+    [
+     "2023-12-14",
+     843780.22,
+     2782547.81
+    ],
+    [
+     "2023-12-21",
+     843780.22,
+     2789801.78
+    ],
+    [
+     "2023-12-29",
+     843780.22,
+     2849854.91
+    ],
+    [
+     "2024-01-05",
+     843780.22,
+     2850925.3
+    ],
+    [
+     "2024-01-12",
+     843780.22,
+     2874589.74
+    ],
+    [
+     "2024-01-19",
+     843780.22,
+     2843909.04
+    ],
+    [
+     "2024-01-29",
+     843780.22,
+     2854611.71
+    ],
+    [
+     "2024-02-05",
+     843780.22,
+     2856871.17
+    ],
+    [
+     "2024-02-12",
+     843780.22,
+     2845930.79
+    ],
+    [
+     "2024-02-19",
+     843780.22,
+     2913951.37
+    ],
+    [
+     "2024-02-26",
+     843780.22,
+     2911929.79
+    ],
+    [
+     "2024-03-04",
+     843780.22,
+     2947129.42
+    ],
+    [
+     "2024-03-12",
+     843780.22,
+     2942253.76
+    ],
+    [
+     "2024-03-19",
+     843780.22,
+     2873043.94
+    ],
+    [
+     "2024-03-28",
+     843780.22,
+     2936783.66
+    ],
+    [
+     "2024-04-05",
+     843780.22,
+     2961637.35
+    ],
+    [
+     "2024-04-15",
+     843780.22,
+     2935713.27
+    ],
+    [
+     "2024-04-23",
+     843780.22,
+     2947010.56
+    ],
+    [
+     "2024-04-30",
+     843780.22,
+     2973647.94
+    ],
+    [
+     "2024-05-08",
+     843780.22,
+     2940113.33
+    ],
+    [
+     "2024-05-15",
+     843780.22,
+     2930362.02
+    ],
+    [
+     "2024-05-22",
+     843780.22,
+     2977215.5
+    ],
+    [
+     "2024-05-29",
+     843780.22,
+     3001117.83
+    ],
+    [
+     "2024-06-05",
+     843780.22,
+     2988393.76
+    ],
+    [
+     "2024-06-12",
+     843780.22,
+     3084598.06
+    ],
+    [
+     "2024-06-20",
+     843780.22,
+     3112305.65
+    ],
+    [
+     "2024-06-27",
+     843780.22,
+     3174499.57
+    ],
+    [
+     "2024-07-04",
+     843780.22,
+     3217071.83
+    ],
+    [
+     "2024-07-11",
+     843780.22,
+     3219688.03
+    ],
+    [
+     "2024-07-19",
+     843780.22,
+     3249893.14
+    ],
+    [
+     "2024-07-26",
+     843780.22,
+     3282833.13
+    ],
+    [
+     "2024-08-02",
+     843780.22,
+     3278433.24
+    ],
+    [
+     "2024-08-09",
+     843780.22,
+     3229677.04
+    ],
+    [
+     "2024-08-19",
+     843780.22,
+     3263449.53
+    ],
+    [
+     "2024-08-26",
+     843780.22,
+     3315892.14
+    ],
+    [
+     "2024-09-02",
+     843780.22,
+     3346929.77
+    ],
+    [
+     "2024-09-09",
+     843780.22,
+     3302097.68
+    ],
+    [
+     "2024-09-17",
+     843780.22,
+     3375945.64
+    ],
+    [
+     "2024-09-24",
+     843780.22,
+     3440279.62
+    ],
+    [
+     "2024-10-01",
+     843780.22,
+     3428031.14
+    ],
+    [
+     "2024-10-09",
+     843780.22,
+     3314465.19
+    ],
+    [
+     "2024-10-16",
+     843780.22,
+     3311848.99
+    ],
+    [
+     "2024-10-23",
+     843780.22,
+     3247514.65
+    ],
+    [
+     "2024-10-30",
+     843780.22,
+     3236455.42
+    ],
+    [
+     "2024-11-07",
+     843780.22,
+     3219093.58
+    ],
+    [
+     "2024-11-14",
+     843780.22,
+     3134305.44
+    ],
+    [
+     "2024-11-25",
+     843780.22,
+     3219450.32
+    ],
+    [
+     "2024-12-02",
+     843780.22,
+     3227179.88
+    ],
+    [
+     "2024-12-09",
+     843780.22,
+     3271892.93
+    ],
+    [
+     "2024-12-16",
+     843780.22,
+     3275936.08
+    ],
+    [
+     "2024-12-23",
+     843780.22,
+     3159159.12
+    ],
+    [
+     "2024-12-31",
+     843780.22,
+     3145007.93
+    ],
+    [
+     "2025-01-08",
+     843780.22,
+     3150359.35
+    ],
+    [
+     "2025-01-15",
+     843780.22,
+     3086857.15
+    ],
+    [
+     "2025-01-23",
+     843780.22,
+     3086025.01
+    ],
+    [
+     "2025-01-30",
+     843780.22,
+     3094468.04
+    ],
+    [
+     "2025-02-06",
+     843780.22,
+     3143818.68
+    ],
+    [
+     "2025-02-13",
+     843780.22,
+     3070090.12
+    ],
+    [
+     "2025-02-20",
+     843780.22,
+     3054392.94
+    ],
+    [
+     "2025-02-28",
+     843780.22,
+     2954502.24
+    ],
+    [
+     "2025-03-07",
+     843780.22,
+     3006706.96
+    ],
+    [
+     "2025-03-18",
+     843780.22,
+     3042144.47
+    ],
+    [
+     "2025-03-25",
+     843780.22,
+     3148099.89
+    ],
+    [
+     "2025-04-02",
+     843780.22,
+     3111354.47
+    ],
+    [
+     "2025-04-09",
+     843780.22,
+     2985182.94
+    ],
+    [
+     "2025-04-21",
+     843780.22,
+     3207201.85
+    ],
+    [
+     "2025-04-28",
+     843780.22,
+     3233363.45
+    ],
+    [
+     "2025-06-20",
+     843780.22,
+     3347524.21
+    ],
+    [
+     "2025-06-27",
+     854162.4,
+     3424344.73
+    ],
+    [
+     "2025-07-04",
+     847638.91,
+     3402344.95
+    ],
+    [
+     "2025-07-11",
+     836416.33,
+     3366669.73
+    ],
+    [
+     "2025-07-18",
+     836905.97,
+     3346691.7
+    ],
+    [
+     "2025-07-25",
+     824874.81,
+     3330043.34
+    ],
+    [
+     "2025-08-01",
+     821051.23,
+     3298173.57
+    ],
+    [
+     "2025-08-11",
+     821051.23,
+     3297460.09
+    ],
+    [
+     "2025-08-19",
+     821051.23,
+     3352994.31
+    ],
+    [
+     "2025-08-26",
+     801086.38,
+     3318389.31
+    ],
+    [
+     "2025-09-03",
+     801977.08,
+     3317081.39
+    ],
+    [
+     "2025-09-10",
+     814693.64,
+     3351567.36
+    ],
+    [
+     "2025-09-17",
+     820149.48,
+     3400799.32
+    ],
+    [
+     "2025-09-24",
+     804239.47,
+     3363934.86
+    ],
+    [
+     "2025-10-01",
+     803425.12,
+     3335751.5
+    ],
+    [
+     "2025-10-09",
+     807786.24,
+     3377847.99
+    ],
+    [
+     "2025-10-16",
+     815148.61,
+     3433144.87
+    ],
+    [
+     "2025-10-24",
+     813166.71,
+     3460971.49
+    ],
+    [
+     "2025-10-31",
+     798643.35,
+     3461446.9
+    ],
+    [
+     "2025-11-10",
+     785768.27,
+     3442539.08
+    ],
+    [
+     "2025-11-17",
+     785845.9,
+     3495814.19
+    ],
+    [
+     "2025-11-24",
+     785845.9,
+     3487846.57
+    ],
+    [
+     "2025-12-01",
+     785845.9,
+     3521143.65
+    ]
+   ]
+  }
+ },
+ "ranked_portfolio": {
+  "score": "fwd_mid",
+  "n": 10,
+  "every": 20,
+  "buffer": 2.0,
+  "cost_round_trip": 0.004,
+  "start": "2015-06-22",
+  "end": "2025-11-17",
+  "total_return": 1.8678576275227639,
+  "cagr": 0.10654261042192581,
+  "max_dd": -0.5169171149324636,
+  "n_rebalances": 125,
+  "avg_turnover": 0.6511609845360937,
+  "avg_names_replaced": 6.459677419354839,
+  "trades": 2061,
+  "regime_filter": false,
+  "risk_off_rebalances": 0,
+  "universe_eq": {
+   "total_return": 1.6311474563065218,
+   "cagr": 0.09742049731708868,
+   "max_dd": -0.5483221883495984,
+   "avg_turnover": 0.10084103652027283
+  },
+  "excess_cagr_vs_universe": 0.009122113104837126,
+  "hedged_universe": {
+   "cagr": 0.006424501609021194,
+   "vol": 0.12510736266975567,
+   "sharpe": 0.11366755049821459,
+   "t": 0.15234078533075057,
+   "max_dd": -0.27700625051594696,
+   "avg_beta": 1.0,
+   "days": 2500
+  },
+  "index": {
+   "total_return": 2.495814193918506,
+   "cagr": 0.12779785244883612,
+   "max_dd": -0.3633661476577137
+  },
+  "excess_cagr_vs_index": -0.021255242026910315,
+  "hedged_index": {
+   "cagr": -0.04130964645105484,
+   "vol": 0.14635933947627852,
+   "sharpe": -0.21497665377891814,
+   "t": -0.978044811211434,
+   "max_dd": -0.4234636260999346,
+   "avg_beta": 1.172112599874405,
+   "days": 2440
+  },
+  "beta": 1.1689234038017529,
+  "alpha_per_year": -0.02764259536670342,
+  "alpha_t": -0.5893528419337982,
+  "vol": 0.2278282932225772,
+  "index_vol": 0.14794386979014418
+ },
+ "gate": {
+  "v1.0": {
+   "hit_rate_high>=55%": false,
+   "beats_nifty_after_costs": false,
+   "drawdown_below_nifty": true,
+   "calibration_error<5pp": true,
+   "n_high>=30": true
+  },
+  "v1.0_pass": false,
+  "v1.1": {
+   "n_signals>=100": true,
+   "expectancy_lower_bound>0": false,
+   "calibration_error<5pp": true,
+   "beats_nifty_risk_adjusted": false
+  },
+  "v1.1_pass": false
+ },
+ "feature_importance": {
+  "br_above_200": 0.1699,
+  "vix_pct": 0.1649,
+  "br_above_50": 0.1548,
+  "br_disp": 0.1463,
+  "br_ad": 0.0946,
+  "idx_ret_20": 0.072,
+  "vol_ratio": 0.0224,
+  "atr_pct": 0.0147,
+  "ret_60": 0.0142,
+  "atr_pct_xr": 0.0137,
+  "vol_20": 0.0107,
+  "idx_above_ma200": 0.0102
+ }
+}

@@ -22,7 +22,7 @@ from ce.confidence.lookalike import LookalikeIndex, add_shape, emb_cols
 from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, ranking_skill, resolved_before, tune
 from ce.confidence.scoring import STACK_COLS, Stacker, logit, thresholds
 from ce.data.clean import point_in_time_universe
-from ce.features.relative import feature_cols, fit_primary, is_regression
+from ce.features.relative import breadth_opts, feature_cols, fit_primary, is_regression, sector_opts, train_target
 from ce.features.technical import FEATURES, build_features
 from ce.features.xsrank import StockBlocks
 from ce.labels.triple_barrier import label_panel
@@ -149,7 +149,11 @@ def build_panel(data: dict, s: Settings, universe_only: bool = False) -> pd.Data
                            s.atr_window, event_features=getattr(s, "event_features", False),
                            results_calendar=data.get("results_calendar"),
                            event_window=getattr(s, "event_window", 20),
-                           results_window=getattr(s, "results_window", 63))
+                           results_window=getattr(s, "results_window", 63),
+                           sector_features=getattr(s, "sector_features", False),
+                           breadth_features=getattr(s, "breadth_features", False),
+                           sector_opts=sector_opts(s) if getattr(s, "sector_features", False) else None,
+                           breadth_opts=breadth_opts(s) if getattr(s, "breadth_features", False) else None)
     feats = add_shape(feats)
     uni = point_in_time_universe(prices, s.universe_size, s.liquidity_window, s.min_history)
     if universe_only:
