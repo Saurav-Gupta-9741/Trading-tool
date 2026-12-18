@@ -95,7 +95,8 @@ def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFram
                    sectors: pd.DataFrame | None = None, meta: pd.DataFrame | None = None,
                    atr_window: int = 14, event_features: bool = False,
                    results_calendar: pd.DataFrame | None = None, event_window: int = 20,
-                   results_window: int = 63) -> pd.DataFrame:
+                   results_window: int = 63, sector_features: bool = False, breadth_features: bool = False,
+                   sector_opts: dict | None = None, breadth_opts: dict | None = None) -> pd.DataFrame:
     parts = [stock_features(g, atr_window) for _, g in prices.groupby("symbol", sort=False)]
     f = pd.concat(parts, ignore_index=True)
     m = market_features(index, macro)
@@ -121,4 +122,10 @@ def build_features(prices: pd.DataFrame, index: pd.DataFrame, macro: pd.DataFram
     if event_features:
         from ce.features.events import add_event_features
         f = add_event_features(f, results_calendar, event_window, results_window)
+    if sector_features:
+        from ce.features.sector import add_sector_features
+        f = add_sector_features(f, prices, meta, **(sector_opts or {}))
+    if breadth_features:
+        from ce.features.sector import add_breadth_features
+        f = add_breadth_features(f, prices, **(breadth_opts or {}))
     return f.sort_values(["symbol", "date"]).reset_index(drop=True)

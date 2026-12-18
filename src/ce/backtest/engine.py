@@ -21,7 +21,7 @@ from ce.confidence.lookalike import LookalikeIndex, add_shape, emb_cols
 from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, ranking_skill, resolved_before, tune
 from ce.confidence.scoring import STACK_COLS, Stacker, logit, thresholds
 from ce.data.clean import point_in_time_universe
-from ce.features.relative import feature_cols, train_target
+from ce.features.relative import breadth_opts, feature_cols, sector_opts, train_target
 from ce.features.technical import FEATURES, build_features
 from ce.labels.triple_barrier import label_panel
 from ce.learning.decay import DecayState
@@ -122,7 +122,11 @@ def build_panel(data: dict, s: Settings) -> pd.DataFrame:
                            s.atr_window, event_features=getattr(s, "event_features", False),
                            results_calendar=data.get("results_calendar"),
                            event_window=getattr(s, "event_window", 20),
-                           results_window=getattr(s, "results_window", 63))
+                           results_window=getattr(s, "results_window", 63),
+                           sector_features=getattr(s, "sector_features", False),
+                           breadth_features=getattr(s, "breadth_features", False),
+                           sector_opts=sector_opts(s) if getattr(s, "sector_features", False) else None,
+                           breadth_opts=breadth_opts(s) if getattr(s, "breadth_features", False) else None)
     feats = add_shape(feats)
     labs = label_panel(prices, feats, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip,
                        lock_aware=s.label_lock_aware, lock_frac=getattr(s, "lock_range_frac", None))

@@ -43,7 +43,26 @@ def feature_cols(base: list[str], df: pd.DataFrame, s) -> list[str]:
     if getattr(s, "event_features", False):
         from ce.features.events import EVENT_FEATURES
         cols += [c for c in EVENT_FEATURES if c in df.columns and c not in cols and df[c].notna().any()]
+    if getattr(s, "sector_features", False) or getattr(s, "breadth_features", False):
+        from ce.features.sector import breadth_feature_names, sector_feature_names
+        extra = []
+        if getattr(s, "sector_features", False):
+            extra += sector_feature_names(s.sector_windows)
+        if getattr(s, "breadth_features", False):
+            extra += breadth_feature_names(s.breadth_ma)
+        cols += [c for c in extra if c in df.columns and c not in cols and df[c].notna().any()]
     return cols
+
+
+def sector_opts(s) -> dict:
+    return dict(windows=tuple(s.sector_windows), peer_source=s.peer_source, peer_k=s.peer_k,
+                peer_lookback=s.peer_lookback, peer_every=s.peer_every, peer_pool=s.peer_pool,
+                liquidity_window=s.liquidity_window, min_group=s.peer_min_group)
+
+
+def breadth_opts(s) -> dict:
+    return dict(mas=tuple(s.breadth_ma), ad_window=s.breadth_ad_window, disp_window=s.breadth_disp_window,
+                pool=s.breadth_pool, liquidity_window=s.liquidity_window)
 
 
 def train_target(df: pd.DataFrame, s) -> pd.Series:
