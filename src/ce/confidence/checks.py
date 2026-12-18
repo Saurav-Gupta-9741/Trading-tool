@@ -47,7 +47,7 @@ def cross_market_rule(df: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
     trend = np.where(df["idx_above_ma200"].to_numpy(float) == 1, 1, -1).astype(float)
     trend[~np.isfinite(df["idx_above_ma200"].to_numpy(float))] = 0
     mom = np.sign(np.nan_to_num(df["idx_ret_20"].to_numpy(float)))
-    rs = df["rs_sector_60"].to_numpy(float)
+    rs = _col(df, "rs_sector_60")
     rs = np.where(np.isfinite(rs), rs, df["rs_index_60"].to_numpy(float))
     rs = np.sign(np.nan_to_num(rs))
     vix = df["vix_pct"].to_numpy(float)
@@ -99,6 +99,18 @@ def _col(df: pd.DataFrame, c: str) -> np.ndarray:
     return df[c].to_numpy(float) if c in df else np.full(len(df), np.nan)
 
 
+def hidden_cols(s) -> tuple:
+    """Columns the checks may not read. rs_sector_60 comes from a map of TODAY's index members (India: the Nifty 100),
+    so whether a stock has a value tells which stocks later made the index: kept out unless ``static_sector_feature``
+    (as for the primary model, features.relative.feature_cols); the checks then fall back to rs_index_60."""
+    return () if getattr(s, "static_sector_feature", False) else ("rs_sector_60",)
+
+
+def _hide(df: pd.DataFrame, cols) -> pd.DataFrame:
+    cols = [c for c in cols if c in df]
+    return df.drop(columns=cols) if cols else df
+
+
 def smart_money_features(df: pd.DataFrame) -> pd.DataFrame:
     """Delivery and volume spikes, raw and signed by the recent price move, plus deal / insider / OI flows if present."""
     d, v, r1, r5 = (_col(df, c) for c in ("deliv_z", "volume_z", "ret_1", "ret_5"))
@@ -137,8 +149,9 @@ class Specialist:
     to ``fit``; nothing later is seen."""
 
     def __init__(self, name: str, Cs: tuple = (0.001, 0.01, 0.1, 1.0), winsor_q: float = 0.01,
-                 val_share: float = 0.25, embargo_days: int = 20, seed: int = 7):
+                 val_share: float = 0.25, embargo_days: int = 20, seed: int = 7, hide: tuple = ()):
         self.name, self.Cs, self.winsor_q = name, tuple(Cs), winsor_q
+        self.hide = tuple(hide)
         self.val_share, self.embargo_days, self.seed = val_share, embargo_days, seed
         self.cols: list = []
         self.lo = self.hi = self.mu = self.sd = None
@@ -163,7 +176,7 @@ class Specialist:
         self.trained_until = pd.Timestamp(df["date"].max()) if len(df) else None
         if len(y) == 0 or len(np.unique(y)) < 2:
             return self
-        X = SPECIALIST_FEATURES[self.name](df)
+        X = SPECIALIST_FEATURES[self.name](_hide(df, getattr(self, "hide", ())))
         A = X.to_numpy(float)
         lo = np.nanquantile(np.where(np.isfinite(A), A, np.nan), self.winsor_q, axis=0) if len(A) else None
         hi = np.nanquantile(np.where(np.isfinite(A), A, np.nan), 1 - self.winsor_q, axis=0) if len(A) else None
@@ -198,7 +211,7 @@ class Specialist:
     def predict(self, df: pd.DataFrame) -> np.ndarray:
         if self.lr is None:
             return np.full(len(df), self.base)
-        return self.lr.predict_proba(self._z(SPECIALIST_FEATURES[self.name](df)))[:, 1]
+        return self.lr.predict_proba(self._z(SPECIALIST_FEATURES[self.name](_hide(df, getattr(self, "hide", ())))))[:, 1]
 
     def coefs(self) -> dict:
         if self.lr is None:
@@ -212,7 +225,7 @@ def fit_specialists(train: pd.DataFrame, s) -> dict:
 
     emb = effective_embargo(s.embargo_days, getattr(s, "horizon", s.embargo_days))
     return {n: Specialist(n, s.specialist_Cs, s.specialist_winsor_q, s.specialist_val_share, emb,
-                          s.seed).fit(train) for n in SPECIALISTS}
+                          s.seed, hidden_cols(s)).fit(train) for n in SPECIALISTS}
 
 
 def required_votes(frac: float, n_active: int) -> int:
@@ -249,7 +262,7 @@ def apply_votes(part: pd.DataFrame, bases: dict, s, specialists: dict | None = N
     cand = part["candidate"].to_numpy(bool)
     if not getattr(s, "learned_checks", False) or specialists is None:
         part["s_smart_money"], part["v_smart_money"] = smart_money_rule(part)
-        part["s_cross_market"], part["v_cross_market"] = cross_market_rule(part)
+        part["s_cross_market"], part["v_cross_market"] = cross_market_rule(_hide(part, hidden_cols(s)))
         for c, col in (("paths", "p_paths"), ("lookalike", "la_win")):
             if col in part and cand.any():
                 part.loc[cand, f"v_{c}"] = vote_from_prob(part.loc[cand, col].to_numpy(float), bases[c])
