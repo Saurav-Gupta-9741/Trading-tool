@@ -103,6 +103,8 @@ class Settings:
     # from the peer_k most correlated of the peer_pool most traded stocks (residual returns over peer_lookback days),
     # because the India sector map is today's Nifty 100 and would leak future index membership. peer_source "map"
     # uses the static meta sector instead. Breadth is measured over the breadth_pool most traded stocks each day.
+    # Tested 18 Dec 2026 (reports/sig_features_plan.md): neither peers alone nor peers + breadth beat the baseline in
+    # both markets (breadth turned the model into a market timer: worse HIGH signals, deeper falls), so both stay off.
     sector_features: bool = False
     breadth_features: bool = False
     sector_windows: tuple = (20, 60)

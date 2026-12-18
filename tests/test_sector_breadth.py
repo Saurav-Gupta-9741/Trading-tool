@@ -107,7 +107,7 @@ def test_breadth_values():
     t = out[out["date"] == day].iloc[0]
     assert t["br_above_50"] == pytest.approx((w.loc[day] > w.rolling(50).mean().loc[day]).mean())
     d1 = np.log(w).diff()
-    net = ((d1 > 0).sum(1) - (d1 < 0).sum(1)) / ((d1 != 0) & d1.notna()).sum(1)
+    net = ((d1 > 0).sum(axis=1) - (d1 < 0).sum(axis=1)) / ((d1 != 0) & d1.notna()).sum(axis=1)
     assert t["br_ad"] == pytest.approx(net.iloc[251:256].mean())
     assert t["br_disp"] == pytest.approx(np.log(w).diff(20).loc[day].std())
     assert out.groupby("date")["br_disp"].nunique(dropna=True).max() == 1   # one value per date
