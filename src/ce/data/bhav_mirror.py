@@ -78,8 +78,9 @@ def read_folder(folder: Path, start: str | None = None, workers: int = 4) -> tup
     good = [p for p in parts if p is not None and len(p)]
     raw = pd.concat(good, ignore_index=True)
     raw = merge_series(raw)
+    raw, partial = drop_partial_days(raw)
     raw["symbol"] = raw["symbol"].astype("category")
-    info = {"files": len(files), "files_unreadable": len(files) - len(good),
+    info = {"files": len(files), "files_unreadable": len(files) - len(good), "partial_files_dropped": partial,
             "first_date": str(raw["date"].min().date()), "last_date": str(raw["date"].max().date())}
     return raw.reset_index(drop=True), info
 
@@ -90,6 +91,17 @@ def merge_series(raw: pd.DataFrame) -> pd.DataFrame:
     raw = raw.sort_values(["symbol", "date", "series_rank"], kind="stable")
     raw = raw.drop_duplicates(["symbol", "date"], keep="first").drop(columns="series_rank")
     return raw.reset_index(drop=True)
+
+
+def drop_partial_days(raw: pd.DataFrame, min_share: float = 0.5) -> tuple[pd.DataFrame, list[str]]:
+    """Drop a day whose file holds under ``min_share`` of the stocks of the 20 files before it (the mirror's file
+    for 2022-05-04 has 10 stocks, 2024-11-18 has 255 of ~2,000). Kept, such a day was a hole in almost every stock's
+    series that the rest of the pipeline could not see as a missing day; dropped, it is a missing day like any other
+    (the next file's PREV_CLOSE still tells the gap tests what happened)."""
+    n = raw.groupby("date").size().sort_index()
+    base = n.rolling(20, min_periods=5).median().shift(1)
+    bad = n.index[(n < min_share * base).to_numpy()]
+    return raw[~raw["date"].isin(bad)].reset_index(drop=True), [str(d.date()) for d in bad]
 
 
 def symbol_changes(raw: pd.DataFrame, band: float = 1.28) -> dict[str, str]:

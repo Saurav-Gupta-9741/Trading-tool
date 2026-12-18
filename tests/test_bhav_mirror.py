@@ -223,3 +223,13 @@ def test_trade_for_trade_series_fills_the_hole():
     assert list(out["date"]) == list(days)
     assert list(out["close"]) == [0, 1, 2, -1, -1, -1, 6, 7, 8, 9]
     assert "series_rank" not in out
+
+
+def test_partial_file_is_a_missing_day():
+    """The mirror's file for 2022-05-04 holds 10 stocks: it is dropped, not read as a day most stocks skipped."""
+    days = pd.bdate_range("2024-01-01", periods=40)
+    raw = _raw(days, [f"S{i}" for i in range(50)])
+    raw = raw[(raw["date"] != days[30]) | raw["symbol"].isin(["S0", "S1"])]
+    out, dropped = bm.drop_partial_days(raw)
+    assert dropped == [str(days[30].date())]
+    assert days[30] not in set(out["date"]) and out["date"].nunique() == 39
