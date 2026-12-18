@@ -300,19 +300,34 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
 
 
 def resolve(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
-    """Append an outcome for every open prediction whose 20-day window is now complete."""
+    """Append an outcome for every open prediction whose 20-day window is now complete. A stock that stopped trading
+    is closed at its last price once the market has traded more than a full horizon past its last bar (the same rule
+    as the backtest labels), so failed stocks do not drop out of the live track record."""
     n = 0
+    tdays = pd.DatetimeIndex(sorted(prices["date"].unique()))
+    gone_before = tdays[-s.horizon - 1] if len(tdays) > s.horizon else None
+    # circuit locks handled as in the backtest labels (build_panel -> label_panel) when label_lock_aware is on
+    lock = None
+    if getattr(s, "label_lock_aware", False):
+        from ce.backtest.portfolio import LOCK_RANGE_FRAC
+        lock = getattr(s, "lock_range_frac", None) or LOCK_RANGE_FRAC
     for e in ledger.open_predictions():
         p = e["payload"]
         g = prices[prices["symbol"] == p["symbol"]].sort_values("date").reset_index(drop=True)
         d = pd.Timestamp(p["decision_date"])
         pos = g.index[g["date"] == d]
-        if len(pos) == 0 or pos[0] + s.horizon >= len(g):
+        if len(pos) == 0:
             continue
         t = pos[0]
+        ended = t + s.horizon >= len(g)
+        if ended and (gone_before is None or not g["date"].iloc[-1] < gone_before):
+            continue
         win = g.iloc[t: t + s.horizon + 1].reset_index(drop=True)
         atr = pd.Series(np.r_[p["atr"], np.full(len(win) - 1, np.nan)])
-        lab = triple_barrier(win, atr, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip).iloc[0]
+        lab = triple_barrier(win, atr, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip, ended=ended,
+                             lock_frac=lock).iloc[0]
+        if not np.isfinite(lab["label"]):       # e.g. a locked entry day under label_lock_aware: no trade, no outcome
+            continue
         ledger.record_outcome(e["hash"], {"label": int(lab["label"]), "ret_net": float(lab["ret_net"]),
                                           "r_mult": float(lab["r_mult"]), "exit_date": str(pd.Timestamp(lab["exit_date"]).date()),
                                           "level": p["level"]})
