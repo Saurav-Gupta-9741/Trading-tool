@@ -112,3 +112,18 @@ def test_index_is_equal_weight_of_same_day_returns():
     assert np.isclose(r.iloc[1], np.log(11 / 10) / 1)        # only A traded on both day 1 and day 2
     assert np.isclose(r.iloc[2], np.log(12 / 11))            # B skipped: no day-2 close
     assert np.isclose(idx["open"].iloc[1], idx["close"].iloc[0] * np.exp(np.log(11 / 10)))
+
+
+def test_pool_is_chosen_point_in_time(tmp_path):
+    """The pool must not be picked by traded value in the file's last year: a stock that was big early and then
+    faded belongs in it, as it was tradeable then; a stock that only became big later must not push it out."""
+    days = pd.bdate_range("2020-01-01", periods=300)
+    early = _stock(days, 100, 1, vol=1.0)
+    early.loc[:149, "Volume"] = 1e6                     # very liquid in the first half, then nearly dead
+    late = _stock(days, 100, 2, vol=1.0)
+    late.loc[150:, "Volume"] = 1e6                      # a future winner: liquid only in the second half
+    _write(tmp_path, "EARLY", early)
+    _write(tmp_path, "LATE", late)
+    _write(tmp_path, "MID", _stock(days, 100, 3, vol=1000.0))
+    d = world.build(tmp_path, start="2019-01-01", top=1, min_days=200, rank_days=60, workers=1)
+    assert set(d["prices"]["symbol"]) == {"EARLY", "LATE"}

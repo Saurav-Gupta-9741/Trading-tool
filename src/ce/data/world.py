@@ -145,11 +145,30 @@ def sector_series(prices: pd.DataFrame, meta: pd.DataFrame, base: float = 1000.0
     return pd.DataFrame(out, index=days).reset_index()
 
 
+def point_in_time_pool(frames: list[pd.DataFrame], top: int, rank_days: int = 252, min_rows: int = 60,
+                       min_hit_days: int = 20) -> set[str]:
+    """Symbols that ranked in the top ``top`` by median traded value over their trailing ``rank_days`` days (at least
+    ``min_rows`` rows of them) on at least ``min_hit_days`` days (a rank won only while a bigger stock still lacked
+    history does not count). Short test sets scale both minimums down.
+
+    Each day's ranking uses only data up to that day, so a stock enters the pool for what it looked like then. The
+    old rule ranked every stock by its traded value over the LAST year of the file: the 2010 pool then held the stocks
+    that would be big in 2026 (future winners) and dropped those that were big in 2010 but faded, a look-ahead on top
+    of the files' own survivorship."""
+    tv = pd.concat({f["symbol"].iat[0]: f.set_index("date")["close"] * f.set_index("date")["volume"] for f in frames},
+                   axis=1).sort_index()
+    liq = tv.rolling(rank_days, min_periods=max(1, min(min_rows, len(tv) // 2))).median()
+    rank = liq.rank(axis=1, ascending=False, method="first")
+    hit = (rank <= top).sum(axis=0) >= max(1, min(min_hit_days, len(tv) // 4))
+    return set(hit[hit].index)
+
+
 def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: int = 500, min_days: int = 2520,
           rank_days: int = 252, sector_files: list[Path] | None = None, workers: int = 4,
           region: str = "world_us") -> dict:
-    """Read every price file under ``folder``, keep stocks with at least ``min_days`` rows in [start, end], keep the
-    ``top`` by median traded value over their last ``rank_days`` rows, and build index / macro / sectors / meta."""
+    """Read every price file under ``folder``, keep stocks with at least ``min_days`` rows in [start, end] that ranked
+    in the ``top`` by trailing traded value on some day (``point_in_time_pool``), and build index / macro / sectors /
+    meta."""
     price_files, lists = scan_folder(folder)
     lists += [Path(p) for p in (sector_files or [])]
     if not price_files:
@@ -183,8 +202,7 @@ def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: 
         if s not in seen:
             seen.add(s)
             uniq.append(f)
-    liq = {f["symbol"].iat[0]: float((f["close"] * f["volume"]).tail(rank_days).median()) for f in uniq}
-    keep = set(sorted(liq, key=liq.get, reverse=True)[:top])
+    keep = point_in_time_pool(uniq, top, rank_days)
     prices = pd.concat([f for f in uniq if f["symbol"].iat[0] in keep], ignore_index=True)
     prices["traded_value"] = prices["close"] * prices["volume"]
     prices["delivery_pct"] = np.nan
@@ -215,8 +233,8 @@ def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: 
             "stocks_ending_before_last_date": int((prices.groupby("symbol")["date"].max() < prices["date"].max()).sum()),
             "sectors": {k: int(v) for k, v in meta["sector"].value_counts().items()}, "data_checks": rep.issues}
     source = (f"{region}: per-stock daily CSVs (pre-adjusted, yfinance-style) from {folder.name}, "
-              f"{info['first_date']} to {info['last_date']}, {info['symbols_kept']} stocks chosen by recent traded "
-              f"value. SURVIVORSHIP-BIASED: only stocks still listed when the dataset was made. Index = equal-weight "
+              f"{info['first_date']} to {info['last_date']}, {info['symbols_kept']} stocks that were in the top {top} by "
+              f"trailing traded value on some day. SURVIVORSHIP-BIASED: only stocks still listed when the dataset was made. Index = equal-weight "
               f"index of these stocks; vix = its 20-day realised vol (not a real VIX).")
     return {"prices": prices, "corp_actions": pd.DataFrame(columns=["symbol", "ex_date", "ratio", "kind"]),
             "index": index, "macro": macro, "sectors": sectors, "meta": meta,
@@ -231,7 +249,7 @@ def main(argv=None):
     ap.add_argument("--source", default="world_us")
     ap.add_argument("--start", default="2010-01-01")
     ap.add_argument("--end", default=None)
-    ap.add_argument("--top", type=int, default=500)
+    ap.add_argument("--top", type=int, default=500, help="pool: stocks in the top N by trailing traded value on some day")
     ap.add_argument("--min-days", type=int, default=2520, help="good rows needed in [start, end] (2520 = ~10 years)")
     ap.add_argument("--sectors", nargs="*", default=[], help="extra symbol/sector CSVs")
     a = ap.parse_args(argv)
