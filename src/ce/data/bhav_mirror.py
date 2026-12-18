@@ -232,8 +232,8 @@ def actions_from_prev_close(raw: pd.DataFrame, min_ratio: float = 1.10, band: fl
     * ``prev_close_after_gap``: the mirror misses the previous trading day(s) (a "gap day": PREV_CLOSE, the missing
       day's close, differs from our previous close for most stocks). A change on the missing day shows as our
       previous close / PREV_CLOSE, divided by that day's market median; it is kept only when beyond the band
-      compounded over the missing weekdays, on a real factor, and held afterwards; over a hole of weeks, only a fall
-      of more than ``long_gap_ratio`` x the market's that holds and lifts share volume with it.
+      compounded over the missing weekdays, on a real factor, and held afterwards; over a longer hole, a fall of more
+      than ``long_gap_ratio`` x the market's (or 1.8x landing on a real factor) that holds and lifts share volume.
 
     * after a short hole of the stock's own (1-5 sessions): an adjusted PREV_CLOSE or an open beyond the band from
       our last close, held, and on a real factor.
@@ -297,11 +297,11 @@ def actions_from_prev_close(raw: pd.DataFrame, min_ratio: float = 1.10, band: fl
     # that size seldom lifts volume as much), is taken as a change. Ratio: a real factor if within 4%, else the move
     # relative to the market (the stock's own move across the hole is then lost, not turned into a fake crash).
     vol = pd.Series(raw["volume"].to_numpy("float64"))
-    v_after = vol.groupby(sym).transform(lambda v: v[::-1].rolling(10, min_periods=3).median()[::-1]).to_numpy()
+    v_after = vol.groupby(sym).transform(lambda v: v[::-1].rolling(10, min_periods=2).median()[::-1]).to_numpy()
     v_before = vol.groupby(sym).transform(lambda v: v.rolling(20, min_periods=5).median().shift(1)).to_numpy()
     vr = v_after / v_before
-    long_hit = (priced & gap_day & ~np.isfinite(use) & ~gap_hit & (wd >= 2) & (adj > long_gap_ratio) & held
-                & (vr > adj / 2.5))
+    long_hit = (priced & gap_day & ~np.isfinite(use) & ~gap_hit & (wd >= 2) & held & (vr > adj / 2.5)
+                & ((adj > long_gap_ratio) | ((adj > 1.8) & on3)))
     kind = np.where(gap_hit | long_hit, "prev_close_after_gap", kind)
     use = np.where(gap_hit, near3, np.where(long_hit, np.where(on3, near3, adj), use))
 
