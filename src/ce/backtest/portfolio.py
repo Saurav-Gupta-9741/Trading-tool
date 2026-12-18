@@ -1,7 +1,7 @@
 """Risk layer applied to a paper portfolio (plan section 10).
 
 Enter at the open of the day after the signal; size so the stop risks `risk_per_trade` of equity (notional capped at
-20% of equity and by cash); max 8 open positions, max 2 per sector; no new entries when India VIX is above its own
+20% of equity and by cash); max 8 open positions, max 2 per known sector; no new entries when India VIX is above its own
 expanding 90th percentile; optional skip of signals within 2 days before results. Costs: half the round trip on entry,
 half on exit. Marked to market at each close.
 
@@ -154,7 +154,10 @@ def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), r
                     break
                 if r.symbol in pos:
                     continue
-                if sum(p["sector"] == r.sector for p in pos.values()) >= s.max_per_sector:
+                # "UNKNOWN" is no sector: India's map holds only today's Nifty 100, so one shared "UNKNOWN" bucket
+                # would cap exactly the stocks that never made the index (a look-ahead)
+                if (isinstance(r.sector, str) and r.sector != "UNKNOWN"
+                        and sum(p["sector"] == r.sector for p in pos.values()) >= s.max_per_sector):
                     continue
                 if np.isfinite(r.vix_pct) and r.vix_pct > s.vix_pause_pct:
                     continue

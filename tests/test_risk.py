@@ -99,3 +99,11 @@ def test_flat_trade_loses_exactly_the_round_trip_cost():
     t = trades.iloc[0]
     assert t["ret_trade"] == pytest.approx((1 - 0.0015) / (1 + 0.0015) - 1, rel=1e-9)
     assert eq["equity"].iloc[-1] < s.capital
+
+
+def test_unknown_sector_is_not_one_shared_sector():
+    # India's sector map holds only TODAY's Nifty 100: "UNKNOWN" marks stocks that did not make the index later. Capping
+    # them together at max_per_sector would steer the book to future index members (a look-ahead); unknown = no cap
+    sig = _signals(5, sectors=["UNKNOWN"] * 4 + ["BANK"])
+    _, trades = simulate(sig, _closes(sig), S)
+    assert len(trades) == 5
