@@ -97,11 +97,14 @@ def check_prices(df: pd.DataFrame, gap_limit: float = 0.35) -> DataCheckReport:
     return rep
 
 
-def clean_prices(raw: pd.DataFrame, actions: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFrame, DataCheckReport]:
+def clean_prices(raw: pd.DataFrame, actions: pd.DataFrame | None = None,
+                 detect: bool = True) -> tuple[pd.DataFrame, pd.DataFrame, DataCheckReport]:
+    """Adjust for ``actions`` plus, with ``detect``, any split the price-and-volume detector finds that they miss
+    (``detect=False`` when the caller has already decided where that detector may be trusted, see bhav_mirror)."""
     df = raw.copy()
     df["date"] = pd.to_datetime(df["date"])           # convert first: the same day as text and as a date is one day
     df = df.drop_duplicates(["date", "symbol"], keep="last")
-    detected = detect_corporate_actions(df)
+    detected = detect_corporate_actions(df) if detect else pd.DataFrame(columns=["symbol", "ex_date", "ratio", "kind"])
     if actions is not None and not actions.empty:
         acts = actions.copy()
         acts["ex_date"] = pd.to_datetime(acts["ex_date"])

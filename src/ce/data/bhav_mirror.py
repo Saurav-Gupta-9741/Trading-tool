@@ -29,9 +29,21 @@ INDEX_SYMBOL = "NIFTYBEES"
 # LIQUID…, …CASE); they are funds, not companies, and are kept out of the stock universe.
 import re  # noqa: E402
 
-NOT_STOCKS = re.compile(r"(BEES$|ETF$|^LIQUID|CASE$|^GOLD1$|IETF)")
+NOT_STOCKS = re.compile(
+    r"(BEES$|ETF|^LIQUID|CASE$|IETF|IWIN$"
+    # fund-house prefix + gold, silver, Nifty, Sensex, bank-Nifty, liquid, alpha, PSU-bank tracker
+    r"|^(AXIS|HDFC|ICICI|KOTAK|REL|SETF|TATA|SBI|BSL|ABSL|IDBI|LIC|IVZIN|UTI|DSP|MIRAE|EDEL|MOTI|QUANTUM|NIP)"
+    r"(GOLD|SILV|NIF|SENS|BANKN|LIQ|ALPHA|PSUBK)"
+    r"|^GOLD(1|SHARE|ADD|AXIS|BETA)$|^SILVER1?$|^TATSILV$|^NIFTY(1|IETF)$|^SETF"
+    r"|^(ICICIB22|PSUBANK|ALPHA|RETFMID150|MON100|MAFANG|N100|NV20)$|^IPRU\d)")
 KEEP = ["SYMBOL", "SERIES", "DATE1", "PREV_CLOSE", "OPEN_PRICE", "HIGH_PRICE", "LOW_PRICE", "CLOSE_PRICE",
         "TTL_TRD_QNTY", "DELIV_PER"]
+
+
+# The same shares trade in EQ, or in BE / BZ (trade-for-trade, delivery only) while the exchange keeps a company
+# under surveillance or it misses a filing. A stock moved to BE for a few months is still listed and still trades;
+# reading EQ alone left a hole in its series and one huge fake "overnight" move across it.
+SERIES = {"EQ": 0, "BE": 1, "BZ": 2}
 
 
 def _read_one(path: str) -> pd.DataFrame | None:
@@ -44,9 +56,11 @@ def _read_one(path: str) -> pd.DataFrame | None:
     if not set(KEEP) <= set(df.columns):
         return None
     df = df[KEEP]
-    df = df[df["SERIES"].str.strip() == "EQ"]
+    ser = df["SERIES"].str.strip()
+    df, ser = df[ser.isin(list(SERIES))], ser[ser.isin(list(SERIES))]
     out = pd.DataFrame({"symbol": df["SYMBOL"].str.strip(),
-                        "date": pd.to_datetime(df["DATE1"].str.strip(), format="mixed", dayfirst=True)})
+                        "date": pd.to_datetime(df["DATE1"].str.strip(), format="mixed", dayfirst=True),
+                        "series_rank": ser.map(SERIES).astype("int8")})
     for src, dst in (("PREV_CLOSE", "prev_close"), ("OPEN_PRICE", "open"), ("HIGH_PRICE", "high"),
                      ("LOW_PRICE", "low"), ("CLOSE_PRICE", "close"), ("TTL_TRD_QNTY", "volume"),
                      ("DELIV_PER", "delivery_pct")):
@@ -62,11 +76,63 @@ def read_folder(folder: Path, start: str | None = None, workers: int = 4) -> tup
     with ProcessPoolExecutor(workers) as ex:
         parts = list(ex.map(_read_one, map(str, files), chunksize=32))
     good = [p for p in parts if p is not None and len(p)]
-    raw = pd.concat(good, ignore_index=True).drop_duplicates(["symbol", "date"]).sort_values(["symbol", "date"])
+    raw = pd.concat(good, ignore_index=True)
+    raw = merge_series(raw)
     raw["symbol"] = raw["symbol"].astype("category")
     info = {"files": len(files), "files_unreadable": len(files) - len(good),
             "first_date": str(raw["date"].min().date()), "last_date": str(raw["date"].max().date())}
     return raw.reset_index(drop=True), info
+
+
+def merge_series(raw: pd.DataFrame) -> pd.DataFrame:
+    """One row per stock and day: the EQ row if there is one, else its BE, else its BZ row. The mirror also writes a
+    holiday's file as a copy of the day before; the same date read twice is one day."""
+    raw = raw.sort_values(["symbol", "date", "series_rank"], kind="stable")
+    raw = raw.drop_duplicates(["symbol", "date"], keep="first").drop(columns="series_rank")
+    return raw.reset_index(drop=True)
+
+
+def symbol_changes(raw: pd.DataFrame, band: float = 1.28) -> dict[str, str]:
+    """old symbol -> current symbol, for renames (INFOSYSTCH -> INFY 2011, ZOMATO -> ETERNAL 2025, TATAMOTORS -> TMPV
+    2025, ...), found from the bhavcopy alone: on a renamed stock's first day under its new symbol, NSE's PREV_CLOSE is
+    the old symbol's last close, and the old symbol traded for the last time in the file before. A new listing's
+    PREV_CLOSE is its issue price; it would have to equal, to the paisa, the last close of a stock that stopped
+    trading the day before, and open within a price band of it, to be taken for a rename.
+
+    Without this a renamed stock looked like a delisting plus a brand-new listing: the new symbol had no history, so
+    a large cap such as Infosys was out of the universe (and its features blank) for a year after each rename."""
+    days = pd.DatetimeIndex(np.sort(raw["date"].unique()))
+    day_no = pd.Series(np.arange(len(days)), index=days)
+    r = raw[["symbol", "date", "prev_close", "open", "close"]].copy()
+    r["symbol"] = r["symbol"].astype(str)
+    r = r.sort_values(["symbol", "date"])
+    first, last = r.groupby("symbol").head(1), r.groupby("symbol").tail(1)
+    first = first.assign(d=day_no.reindex(first["date"]).to_numpy())
+    last = last.assign(d=day_no.reindex(last["date"]).to_numpy() + 1)
+    first, last = first[first["d"] > 0], last[last["d"] < len(days)]
+    c = first.merge(last[["symbol", "d", "close"]], on="d", suffixes=("", "_old"))
+    c = c[(c["symbol"] != c["symbol_old"]) & (c["close_old"] > 0)
+          & ((c["prev_close"] - c["close_old"]).abs() <= 0.0001 * c["close_old"] + 0.001)
+          & (np.abs(np.log(c["open"] / c["prev_close"])) < np.log(band))]
+    c = c[~c["symbol"].duplicated(keep=False) & ~c["symbol_old"].duplicated(keep=False)]
+    step = dict(zip(c["symbol_old"], c["symbol"]))
+    out = {}
+    for old in step:                       # follow chains (LTI -> LTIM -> LTM) to the latest symbol
+        new, seen = step[old], {old}
+        while new in step and new not in seen:
+            seen.add(new)
+            new = step[new]
+        out[old] = new
+    return out
+
+
+def apply_symbol_changes(raw: pd.DataFrame, changes: dict[str, str]) -> pd.DataFrame:
+    if not changes:
+        return raw
+    raw = raw.copy()
+    sym = raw["symbol"].astype(str)
+    raw["symbol"] = sym.map(changes).fillna(sym)
+    return raw.sort_values(["symbol", "date"]).reset_index(drop=True)
 
 
 def liquid_symbols(raw: pd.DataFrame, top: int = 250, min_days: int = 60) -> set[str]:
@@ -96,44 +162,137 @@ def _simple_ratios(lo: float = 1.15) -> np.ndarray:
     return np.array(sorted(r))
 
 
-def actions_from_prev_close(raw: pd.DataFrame, min_ratio: float = 1.10, max_share_per_day: float = 0.02,
-                            frac_tol: float = 0.006) -> pd.DataFrame:
-    """Ex-dates and ratios from NSE's adjusted previous close.
+# Share-count factors that Indian companies actually use: a face-value split (10->5, 10->4, 10->2, 10->1, 5->1, and
+# 100 for fund units) times a bonus a:b (factor (a+b)/b). Far sparser than every a/b, so a price move seldom lands on
+# one by chance; a factor this list misses is still found, at the exchange's own adjusted price (see below).
+_SPLITS = (1.0, 2.0, 2.5, 5.0, 10.0, 100.0)
+_BONUSES = (1.0, 1.2, 1.25, 4 / 3, 1.5, 5 / 3, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 11.0)
+REAL_FACTORS = np.array(sorted({round(a * b, 9) for a in _SPLITS for b in _BONUSES if a * b > 1.1}))
+# NSE price bands: no stock may open or trade more than 20% from the previous close (F&O stocks open within their
+# dynamic band, which starts narrower). So an open far beyond 20% from the previous session's close is not a market
+# move but a base price the exchange reset: a split, bonus, demerger or capital change, or a misprint.
+BAND_LIMIT = 1.28      # open more than ~22% below (or above) the previous close: beyond any price band
 
-    On an ordinary day (the stock's previous row is the previous file and the market as a whole did not "jump"),
-    any ratio above ``min_ratio`` is an action. After a day the mirror is missing, NSE's PREV_CLOSE is the close of
-    the missing day, so the ratio also carries those days' market move. There the ratio is first divided by that
-    day's median ratio across all stocks, and only kept when it then sits within ``frac_tol`` of a split/bonus factor
-    (a/b with small whole numbers): ordinary price moves almost never land on one so exactly."""
+
+def _snap(r: np.ndarray, tol: float = 0.04) -> tuple[np.ndarray, np.ndarray]:
+    """Nearest real share-count factor to each ratio (>1) and whether it is within ``tol`` (log distance)."""
+    lr = np.log(np.where(np.isfinite(r) & (r > 0), r, 1.0))
+    lf = np.log(REAL_FACTORS)
+    i = np.clip(np.searchsorted(lf, lr), 1, len(lf) - 1)
+    lo, hi = lf[i - 1], lf[i]
+    best = np.where(np.abs(lr - lo) <= np.abs(lr - hi), lo, hi)
+    return np.exp(best), np.abs(lr - best) < tol
+
+
+def calendar_flags(raw: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray, np.ndarray]:
+    """``raw`` sorted by symbol and date, and per row: ``consecutive`` (the stock also traded in the previous file)
+    and ``gap_day`` (the mirror misses the trading day before this file: for most stocks PREV_CLOSE, the missing
+    day's close, is not the close we have)."""
     days = pd.DatetimeIndex(np.sort(raw["date"].unique()))
     day_no = pd.Series(np.arange(len(days)), index=days)
-    raw = raw.sort_values(["symbol", "date"])
-    g = raw.groupby("symbol", observed=True, sort=False)
-    prev_c = g["close"].shift(1).to_numpy("float64")
-    ratio = prev_c / raw["prev_close"].to_numpy("float64")
+    raw = raw.sort_values(["symbol", "date"]).reset_index(drop=True)
+    sym = raw["symbol"].astype(str).to_numpy()
     dno = day_no.reindex(raw["date"]).to_numpy()
-    consecutive = np.r_[False, np.diff(dno) == 1] & (raw["symbol"].to_numpy() == np.r_[None, raw["symbol"].to_numpy()[:-1]])
-    t = pd.DataFrame({"symbol": raw["symbol"].astype(str).to_numpy(), "date": raw["date"].to_numpy(), "ratio": ratio,
-                      "consecutive": consecutive})
-    t = t[np.isfinite(t["ratio"]) & (t["ratio"] > 0)]
-    med = t.groupby("date")["ratio"].median()
-    share = (t["ratio"] > min_ratio).groupby(t["date"]).mean()
-    t["mkt"] = t["date"].map(med)
-    gap_day = t["date"].map((share > max_share_per_day) | ((med - 1).abs() > 0.003))
-    normal = t["consecutive"] & ~gap_day
-    keep = normal & (t["ratio"] > min_ratio)
-    adj = t["ratio"] / t["mkt"]
-    fr = _simple_ratios()
-    near = fr[np.clip(np.searchsorted(fr, adj.to_numpy()), 0, len(fr) - 1)]
-    near2 = fr[np.clip(np.searchsorted(fr, adj.to_numpy()) - 1, 0, len(fr) - 1)]
-    best = np.where(np.abs(adj / near - 1) < np.abs(adj / near2 - 1), near, near2)
-    on_frac = np.abs(adj / best - 1) < frac_tol
-    keep_gap = ~normal & (adj > 1.15) & on_frac
-    t["use"] = np.where(keep, t["ratio"], np.where(keep_gap, best, np.nan))
-    a = t[np.isfinite(t["use"])]
-    acts = pd.DataFrame({"symbol": a["symbol"], "ex_date": a["date"], "ratio": a["use"].astype(float),
-                         "kind": np.where(keep[a.index], "prev_close", "prev_close_after_gap")})
-    return acts.reset_index(drop=True)
+    consecutive = np.r_[False, np.diff(dno) == 1] & (sym == np.r_[None, sym[:-1]])
+    prior = raw.groupby("symbol", observed=True, sort=False)["close"].shift(1).to_numpy("float64")
+    ratio = prior / raw["prev_close"].to_numpy("float64")
+    off = pd.Series(np.abs(ratio - 1) > 0.005).where(consecutive & np.isfinite(ratio))
+    share_off = off.groupby(raw["date"].to_numpy()).mean()
+    gap_day = raw["date"].map(share_off > 0.25).fillna(False).to_numpy(bool)
+    return raw, consecutive, gap_day
+
+
+def actions_from_prev_close(raw: pd.DataFrame, min_ratio: float = 1.10, band: float = BAND_LIMIT,
+                            max_share_per_day: float = 0.02, hold_days: int = 5, hold_level: float = 0.85,
+                            min_price: float = 2.0, long_gap_ratio: float = 2.4) -> pd.DataFrame:
+    """Ex-dates and ratios of share-count changes, from the bhavcopy's own PREV_CLOSE and NSE's price bands.
+
+    The mirror's PREV_CLOSE is almost never adjusted (it is the previous session's close even on Titan's 2011 or
+    Tata Motors' 2011 split), so three tests are used, each on rows whose stock traded in the previous file:
+
+    * ``prev_close``: on an ordinary day NSE did adjust PREV_CLOSE (our previous close / PREV_CLOSE > ``min_ratio``).
+    * ``price_band`` / ``price_band_raw``: the open and close are both beyond the price band from PREV_CLOSE (the
+      previous session's close), the price stays there for ``hold_days`` closes and does not just return to where it was before one odd close
+      (a misprint, and its undoing, snap back), and at most
+      ``max_share_per_day`` of all stocks do so that day (a broken file is not a wave of splits). The ratio is the
+      nearest real split/bonus factor when the open lands within 4% of one, else PREV_CLOSE / open, the exchange's
+      own reset (a demerger or an odd ratio; at worst one overnight move is lost). Consolidations work the same way.
+    * ``prev_close_after_gap``: the mirror misses the previous trading day(s) (a "gap day": PREV_CLOSE, the missing
+      day's close, differs from our previous close for most stocks). A change on the missing day shows as our
+      previous close / PREV_CLOSE, divided by that day's market median; it is kept only when beyond the band
+      compounded over the missing weekdays, on a real factor, and held afterwards; over a hole of weeks, only a fall
+      of more than ``long_gap_ratio`` x the market's that holds and lifts share volume with it.
+
+    Prices below ``min_price`` are skipped: one tick there is more than a band. A missed day cannot be told apart from
+    a holiday, so smaller changes inside a long hole of the mirror (May-June 2025) are missed."""
+    raw, consecutive, gap_day = calendar_flags(raw)
+    sym = raw["symbol"].astype(str).to_numpy()
+    g = raw.groupby("symbol", observed=True, sort=False)
+    prior = g["close"].shift(1).to_numpy("float64")
+    pcl = raw["prev_close"].to_numpy("float64")
+    opn = raw["open"].to_numpy("float64")
+    cls = raw["close"].to_numpy("float64")
+    # closes over the next `hold_days` rows (ex-date included), for the "it held" test
+    fwd = pd.Series(cls).groupby(sym).transform(lambda c: c[::-1].rolling(hold_days, min_periods=2).median()[::-1])
+    fwd = fwd.to_numpy("float64")
+    # and the closes up to the previous session: a jump that only takes the price back to where it was before one
+    # odd previous close is a misprint being undone (a run-up into an ex-date is not: the price does not go back)
+    back = pd.Series(cls).groupby(sym).transform(lambda c: c.rolling(hold_days, min_periods=1).median().shift(1))
+    back = back.to_numpy("float64")
+    lim = np.log(1 / hold_level)
+    undo = (np.abs(np.log(fwd / back)) < lim) & (np.abs(np.log(prior / back)) >= lim)
+    steady = ~undo
+    t = pd.DataFrame({"date": raw["date"].to_numpy(), "ratio": prior / pcl, "consecutive": consecutive})
+    ok = consecutive & np.isfinite(t["ratio"].to_numpy()) & (pcl > 0)
+    med = pd.Series(t["ratio"].where(ok)).groupby(t["date"]).median()
+    mkt = t["date"].map(med).to_numpy("float64")
+    priced = ok & (pcl >= min_price) & (prior >= min_price)
+
+    # 1. NSE adjusted PREV_CLOSE on an ordinary day
+    r1 = t["ratio"].to_numpy("float64")
+    use = np.where(priced & ~gap_day & (r1 > min_ratio), r1, np.nan)
+    kind = np.where(np.isfinite(use), "prev_close", "")
+
+    # 2. open and close beyond the price band from the previous session's close, and held
+    fo, fc, fh = pcl / opn, pcl / cls, pcl / fwd
+    down = (fo > band) & (fc > 1 / hold_level) & (fh > 1 / hold_level)
+    up = (fo < 1 / band) & (fc < hold_level) & (fh < hold_level)
+    breach = priced & steady & ~np.isfinite(use) & (down | up)
+    wave = pd.Series(breach).groupby(t["date"]).transform("mean").to_numpy() > max_share_per_day
+    breach &= ~wave
+    mag = np.where(fo >= 1, fo, 1 / fo)
+    near, on = _snap(mag)
+    r2 = np.where(on, near, mag)
+    r2 = np.where(fo >= 1, r2, 1 / r2)
+    kind = np.where(breach, np.where(on, "price_band", "price_band_raw"), kind)
+    use = np.where(breach, r2, use)
+
+    # 3. a share-count change on a day the mirror misses
+    prev_date = pd.Series(raw["date"]).groupby(sym).shift(1)
+    pd_ok = prev_date.notna().to_numpy()
+    wd = np.zeros(len(raw), int)
+    wd[pd_ok] = np.busday_count(prev_date[pd_ok].to_numpy("datetime64[D]"),
+                                raw["date"].to_numpy("datetime64[D]")[pd_ok]) - 1     # weekdays strictly between
+    adj = r1 / mkt
+    near3, on3 = _snap(np.where(adj > 1, adj, 1.0))
+    held = (prior / fwd) > (1 / hold_level)
+    gap_hit = priced & gap_day & ~np.isfinite(use) & (wd >= 1) & (adj > band ** np.maximum(wd, 1)) & on3 & held
+    # Over a long hole (weeks: 2025) the band compounds to nothing. There a fall of more than ``long_gap_ratio`` x
+    # the market's, held afterwards, whose share volume rose with it (a split multiplies the share count; a crash of
+    # that size seldom lifts volume as much), is taken as a change. Ratio: a real factor if within 4%, else the move
+    # relative to the market (the stock's own move across the hole is then lost, not turned into a fake crash).
+    vol = pd.Series(raw["volume"].to_numpy("float64"))
+    v_after = vol.groupby(sym).transform(lambda v: v[::-1].rolling(10, min_periods=3).median()[::-1]).to_numpy()
+    v_before = vol.groupby(sym).transform(lambda v: v.rolling(20, min_periods=5).median().shift(1)).to_numpy()
+    vr = v_after / v_before
+    long_hit = (priced & gap_day & ~np.isfinite(use) & ~gap_hit & (wd >= 2) & (adj > long_gap_ratio) & held
+                & (vr > adj / 2.5))
+    kind = np.where(gap_hit | long_hit, "prev_close_after_gap", kind)
+    use = np.where(gap_hit, near3, np.where(long_hit, np.where(on3, near3, adj), use))
+
+    m = np.isfinite(use)
+    return pd.DataFrame({"symbol": sym[m], "ex_date": raw["date"].to_numpy()[m], "ratio": use[m].astype(float),
+                         "kind": kind[m]}).reset_index(drop=True)
 
 
 def sector_series(prices: pd.DataFrame, meta: pd.DataFrame) -> pd.DataFrame:
@@ -151,14 +310,20 @@ def build(folder: Path, start: str = "2010-01-01", top: int = 150, min_days: int
     from ce.data.store import sector_map
 
     raw, info = read_folder(folder, start, workers)
+    changes = symbol_changes(raw)
+    raw = apply_symbol_changes(raw, changes)
     keep = liquid_symbols(raw, top, min_days)
     raw = raw[raw["symbol"].astype(str).isin(keep)].copy()
     raw["symbol"] = raw["symbol"].astype(str)
     acts = actions_from_prev_close(raw)
+    # The price-and-volume detector guesses; it is only asked where the price-band test cannot speak: on the first
+    # row after a stock's own hole (suspension) and on a day after a file the mirror misses.
+    raw, consecutive, gap_day = calendar_flags(raw)
     det = detect_corporate_actions(raw)
     if len(det):
+        unsure = set(zip(raw["symbol"][~consecutive | gap_day], raw["date"][~consecutive | gap_day]))
         key = set(zip(acts["symbol"], acts["ex_date"]))
-        det = det[[k not in key for k in zip(det["symbol"], det["ex_date"])]]
+        det = det[[k in unsure and k not in key for k in zip(det["symbol"], det["ex_date"])]]
         acts = pd.concat([acts, det], ignore_index=True)
     # older files carry no delivery data (written as 0): treat a day with no delivery numbers at all as missing
     zero_day = raw.groupby("date")["delivery_pct"].transform("max") <= 0
@@ -171,17 +336,27 @@ def build(folder: Path, start: str = "2010-01-01", top: int = 150, min_days: int
     idx_raw = base[base["symbol"] == INDEX_SYMBOL]
     idx_adj = adjust_for_actions(idx_raw, acts[acts["symbol"] == INDEX_SYMBOL])
     prices_raw = base[base["symbol"] != INDEX_SYMBOL]
-    prices, acts_used, rep = clean_prices(prices_raw, acts[acts["symbol"] != INDEX_SYMBOL])
+    prices, acts_used, rep = clean_prices(prices_raw, acts[acts["symbol"] != INDEX_SYMBOL], detect=False)
     index = idx_adj[["date", "close"]].sort_values("date").reset_index(drop=True)
     r = np.log(index["close"]).diff()
     vol20 = r.rolling(20, min_periods=15).std() * np.sqrt(252) * 100
     macro = pd.DataFrame({"date": index["date"], "vix": vol20})
     meta = sector_map(prices["symbol"].unique())
+    former = pd.DataFrame({"old": list(changes), "symbol": list(changes.values())})
+    if len(former):                       # a renamed stock keeps the sector listed under any of its former symbols
+        known = sector_map().rename(columns={"symbol": "old", "sector": "old_sector"})
+        f = former.merge(known, on="old").drop_duplicates("symbol").set_index("symbol")["old_sector"]
+        miss = meta["sector"].eq("UNKNOWN") & meta["symbol"].isin(f.index)
+        meta.loc[miss, "sector"] = meta.loc[miss, "symbol"].map(f)
     sectors = sector_series(prices, meta)
     all_days = pd.bdate_range(index["date"].min(), index["date"].max())
     info.update({"symbols_kept": int(prices["symbol"].nunique()), "rows": int(len(prices)),
                  "corporate_actions": int(len(acts_used) if acts_used is not None else 0),
                  "weekdays_without_a_file": int(len(all_days) - index["date"].nunique()),
+                 "symbol_changes": len(changes),
+                 "gap_days": [str(d.date()) for d in sorted(set(raw["date"][gap_day]))],
+                 "corporate_actions_by_kind": {k: int(v) for k, v in acts_used["kind"].value_counts().items()}
+                 if acts_used is not None and len(acts_used) else {},
                  "data_checks": rep.issues})
     source = (f"NSE full bhavcopy via a public GitHub mirror ({info['first_date']} to {info['last_date']}); "
               f"index = NIFTYBEES; volatility regime = NIFTYBEES 20-day realised vol (India VIX not available)")
