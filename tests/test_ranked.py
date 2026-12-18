@@ -206,3 +206,16 @@ def test_learned_regime_needs_past_losses_after_risk_off():
         _, tr, st = simulate_ranked(oos, px, s, regime="learned", blend="")
         assert tr.iloc[0]["date"] == days[1] and tr.iloc[0]["side"] == "buy"
         assert (0 < st["risk_off_rebalances"] < st["n_rebalances"]) if cash_later else st["risk_off_rebalances"] == 0
+
+
+def test_coverage_filter_uses_only_dates_up_to_the_decision():
+    # a universe that grows later must not make the early dates "thin": whether a date is traded may depend only on
+    # how many names were scored up to that date, not on the whole period's median (that would be a look-ahead)
+    days = DAYS
+    syms = [f"S{i:02d}" for i in range(20)]
+    px = _prices(syms)
+    o = _oos({sy: 0.01 * i for i, sy in enumerate(syms)})
+    o = o[(o["date"] >= days[30]) | o["symbol"].isin(syms[:4])]   # 4 names scored at first, 20 from day 30
+    _, _, st = simulate_ranked(o, px, replace(S, rank_n=2))
+    assert st["thin_dates_skipped"] == 0
+    assert st["start"] == str(days[0].date())

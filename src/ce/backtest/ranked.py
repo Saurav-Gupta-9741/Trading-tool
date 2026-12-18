@@ -115,7 +115,8 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     percentile ranks of ``score`` and that column instead of by ``score`` alone; "" or a missing column turns it off.
     ``weight="inv_vol"`` weights holdings by 1 / vol_20 instead of equally; ``sector_cap`` > 0 holds at most that many
     names per known sector. ``min_coverage`` (setting ``rank_min_coverage``): a date counts as a decision date only if at
-    least this share of the typical number of scored names has a score, so the end of the research window (only stocks
+    least this share of the typical number of scored names (median over the dates up to it) has a score, so the end of
+    the research window (only stocks
     that stopped trading are left) is not traded. All of these use only values known at the decision close."""
     n = int(n if n is not None else getattr(s, "rank_n", 10))
     every = int(every if every is not None else getattr(s, "rank_every", 20))
@@ -149,7 +150,9 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     o = o.assign(date=pd.to_datetime(o["date"])).groupby(["date", "symbol"], as_index=False).last()
     cov = float(min_coverage if min_coverage is not None else getattr(s, "rank_min_coverage", 0.0))
     cnt = o.groupby("date").size()
-    thin = cnt.index[cnt < cov * cnt.median()] if cov > 0 else cnt.index[:0]
+    # typical count = the median over dates up to and including this one (a whole-period median would let a universe
+    # that grows later decide which early dates are traded: a look-ahead)
+    thin = cnt.index[cnt < cov * cnt.expanding().median()] if cov > 0 else cnt.index[:0]
     o = o[~o["date"].isin(thin)]
     if o.empty:
         return empty
