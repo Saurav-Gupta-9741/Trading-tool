@@ -470,3 +470,62 @@ def test_circuit_locks_per_stock_equal_the_wide_table_version(market):
         got = apply_circuit_locks(sig.copy(), p, frac)
         pd.testing.assert_frame_equal(want, got, check_exact=True)
         assert (got["exit_delay_days"] > 0).any() and got["exit_unfilled"].any()
+
+
+def _ref_detect_corporate_actions(prices, tol=0.04, tight_tol=0.025, max_value_jump=2.0, max_day_value=1.5,
+                                  min_value_ratio=2.0):
+    out = []
+    for sym, g in prices.sort_values("date").groupby("symbol", sort=False):
+        pc = g["close"].shift(1)
+        ratio = (pc / g["open"]).to_numpy()
+        vol = g["volume"]
+        before = vol.rolling(20, min_periods=5).median().shift(1)
+        after = vol[::-1].rolling(10, min_periods=3).median()[::-1]
+        vratio = (after / before).to_numpy()
+        tv = g["close"] * vol
+        tv_ratio = (tv[::-1].rolling(10, min_periods=3).median()[::-1]
+                    / tv.rolling(20, min_periods=5).median().shift(1)).to_numpy()
+        hold = (g["close"][::-1].rolling(20, min_periods=5).median()[::-1] / g["open"]).to_numpy()
+        pre = (pc / g["close"].rolling(20, min_periods=5).median().shift(2)).to_numpy()
+        day_tv = (tv / tv.rolling(20, min_periods=5).median().shift(1)).to_numpy()
+        for j in np.where(ratio > 1.4)[0]:
+            near = COMMON_RATIOS[np.argmin(np.abs(COMMON_RATIOS - ratio[j]))]
+            by_volume = abs(ratio[j] / near - 1) < tol and near * 0.7 < vratio[j] < near * 1.7
+            by_value = (near >= min_value_ratio and abs(ratio[j] / near - 1) < tight_tol and 0.8 < hold[j] < 1.25
+                        and 0.25 < tv_ratio[j] < max_value_jump and 0.8 < pre[j] < 1.25
+                        and day_tv[j] < max_day_value)
+            if by_volume or by_value:
+                out.append({"symbol": sym, "ex_date": g["date"].iloc[j], "ratio": float(near),
+                            "kind": "detected" if by_volume else "detected_value"})
+    return pd.DataFrame(out, columns=["symbol", "ex_date", "ratio", "kind"])
+
+
+def _ref_adjust_for_actions(prices, actions):
+    df = prices.copy()
+    if actions is None or actions.empty:
+        return df
+    for a in actions.itertuples():
+        m = (df["symbol"] == a.symbol) & (df["date"] < a.ex_date)
+        df.loc[m, ["open", "high", "low", "close"]] = df.loc[m, ["open", "high", "low", "close"]] / a.ratio
+        df.loc[m, "volume"] = df.loc[m, "volume"] * a.ratio
+    if "traded_value" in df:
+        df["traded_value"] = df["close"] * df["volume"]
+    return df
+
+
+def test_corporate_action_detection_and_adjustment_equal_reference():
+    from ce.data.clean import adjust_for_actions, detect_corporate_actions
+    from ce.data.synthetic import make_market
+    raw = make_market(n_stocks=60, mode="null", seed=11, start="2014-01-01", end="2019-12-31")["prices"]
+    raw["date"] = pd.to_datetime(raw["date"])
+    raw = raw.drop_duplicates(["date", "symbol"], keep="last").sample(frac=1.0, random_state=0)   # any row order
+    want = _ref_detect_corporate_actions(raw)
+    got = detect_corporate_actions(raw)
+    pd.testing.assert_frame_equal(want, got, check_exact=True)
+    assert len(want) > 0
+    # two actions on one stock (applied in order) and one on a stock that is not there
+    extra = pd.DataFrame({"symbol": [want["symbol"].iloc[0], "NOPE"], "ex_date": pd.to_datetime(["2016-03-01"] * 2),
+                          "ratio": [1.5, 2.0], "kind": "x"})
+    acts = pd.concat([want, extra], ignore_index=True)
+    raw = raw.assign(volume=raw["volume"].astype(float), traded_value=raw["close"] * raw["volume"])
+    pd.testing.assert_frame_equal(_ref_adjust_for_actions(raw, acts), adjust_for_actions(raw, acts), check_exact=True)

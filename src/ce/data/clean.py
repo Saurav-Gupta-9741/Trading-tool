@@ -20,39 +20,58 @@ def detect_corporate_actions(prices: pd.DataFrame, tol: float = 0.04, tight_tol:
     for two weeks still looks exactly like a 2:3 bonus; only an official record (or NSE's PREV_CLOSE, see
     bhav_mirror) can tell those apart.
     """
-    out = []
-    for sym, g in prices.sort_values("date").groupby("symbol", sort=False):
-        pc = g["close"].shift(1)
-        ratio = (pc / g["open"]).to_numpy()
-        vol = g["volume"]
-        before = vol.rolling(20, min_periods=5).median().shift(1)
+    from ce.features.xsrank import StockBlocks
+    cols = ["symbol", "date", "open", "close", "volume"]
+    if not len(prices):
+        return pd.DataFrame(columns=["symbol", "ex_date", "ratio", "kind"])
+    # stock by stock (in order of first appearance by date, as a groupby over the date-sorted rows), each by date;
+    # all stocks at once with windows that restart at each stock's first row
+    p = prices[cols].sort_values("date")
+    codes = pd.factorize(p["symbol"])[0]
+    p = p.iloc[np.argsort(codes, kind="stable")].reset_index(drop=True)
+    b = StockBlocks(p["symbol"])
+    rb = StockBlocks(p["symbol"].to_numpy()[::-1])
+
+    def back(x, w):            # trailing median of w rows (at least 5), as of the row before
+        return b.rolling(x, w, 5).median().to_numpy()
+
+    def ahead(x, w):           # median of this row and the next w-1 (at least 3 / 5), the window read backwards
+        return rb.rolling(np.asarray(x, float)[::-1], w, 3 if w == 10 else 5).median().to_numpy()[::-1]
+
+    close, open_, vol = (p[k].to_numpy(float) for k in ("close", "open", "volume"))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        pc = b.shift(close, 1)
+        ratio = pc / open_
         # After a real split the share count, and so the daily volume, stays higher by the ratio for good. A crash
         # brings a volume spike that fades. So compare the median volume of the ex-date and the 9 days after it
         # (a split is public on its ex-date, so this is cleaning, not look-ahead) with the 20 days before.
-        after = vol[::-1].rolling(10, min_periods=3).median()[::-1]
-        vratio = (after / before).to_numpy()
+        before = b.shift(back(vol, 20), 1)
+        vratio = ahead(vol, 10) / before
         # Second test, for share-count changes whose volume barely moved (Reliance's 1:1 bonus, Oct 2024: volume
         # +30%, traded value -40%): the open lands within ``tight_tol`` of an exact ratio, the price then holds
         # there for 20 sessions, and traded value shows no panic. A crash brings heavy selling (traded value up)
         # and seldom lands on an exact ratio.
-        tv = g["close"] * vol
-        tv_ratio = (tv[::-1].rolling(10, min_periods=3).median()[::-1] / tv.rolling(20, min_periods=5).median().shift(1)).to_numpy()
-        hold = (g["close"][::-1].rolling(20, min_periods=5).median()[::-1] / g["open"]).to_numpy()
+        tv = close * vol
+        tv_base = b.shift(back(tv, 20), 1)
+        tv_ratio = ahead(tv, 10) / tv_base
+        hold = ahead(close, 20) / open_
         # The price must also have been steady before the jump (a one-day misprint is not), and the ex-date itself
         # must show no panic selling (a crash day trades far more value than usual; a split day does not).
-        pre = (pc / g["close"].rolling(20, min_periods=5).median().shift(2)).to_numpy()
-        day_tv = (tv / tv.rolling(20, min_periods=5).median().shift(1)).to_numpy()
-        for j in np.where(ratio > 1.4)[0]:
-            near = COMMON_RATIOS[np.argmin(np.abs(COMMON_RATIOS - ratio[j]))]
-            by_volume = abs(ratio[j] / near - 1) < tol and near * 0.7 < vratio[j] < near * 1.7
-            # Only for ratios of 2 or more: a one-third fall is a plausible crash, a one-day halving with calm
-            # trading almost never is.
-            by_value = (near >= min_value_ratio and abs(ratio[j] / near - 1) < tight_tol and 0.8 < hold[j] < 1.25
-                        and 0.25 < tv_ratio[j] < max_value_jump and 0.8 < pre[j] < 1.25
-                        and day_tv[j] < max_day_value)
-            if by_volume or by_value:
-                out.append({"symbol": sym, "ex_date": g["date"].iloc[j], "ratio": float(near),
-                            "kind": "detected" if by_volume else "detected_value"})
+        pre = pc / b.shift(back(close, 20), 2)
+        day_tv = tv / tv_base
+    sym, date = p["symbol"].to_numpy(), p["date"]
+    out = []
+    for j in np.flatnonzero(ratio > 1.4):
+        near = COMMON_RATIOS[np.argmin(np.abs(COMMON_RATIOS - ratio[j]))]
+        by_volume = abs(ratio[j] / near - 1) < tol and near * 0.7 < vratio[j] < near * 1.7
+        # Only for ratios of 2 or more: a one-third fall is a plausible crash, a one-day halving with calm
+        # trading almost never is.
+        by_value = (near >= min_value_ratio and abs(ratio[j] / near - 1) < tight_tol and 0.8 < hold[j] < 1.25
+                    and 0.25 < tv_ratio[j] < max_value_jump and 0.8 < pre[j] < 1.25
+                    and day_tv[j] < max_day_value)
+        if by_volume or by_value:
+            out.append({"symbol": sym[j], "ex_date": date.iloc[j], "ratio": float(near),
+                        "kind": "detected" if by_volume else "detected_value"})
     return pd.DataFrame(out, columns=["symbol", "ex_date", "ratio", "kind"])
 
 
@@ -61,6 +80,27 @@ def adjust_for_actions(prices: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFr
     so today's price always matches what a broker shows today."""
     df = prices.copy()
     if actions is None or actions.empty:
+        return df
+    if (all(df[c].dtype == np.float64 for c in PRICE_COLS + ["volume"])
+            and pd.api.types.is_datetime64_any_dtype(df["date"])
+            and pd.api.types.is_datetime64_any_dtype(actions["ex_date"])):
+        # same divisions, in the same order, on each stock's own rows held as arrays (no full-frame mask and no
+        # column copy per action)
+        arr = {c: df[c].to_numpy(dtype=float, copy=True) for c in PRICE_COLS + ["volume"]}
+        rows = df.groupby("symbol", sort=False).indices
+        dates = df["date"].to_numpy()
+        for sym, ex, r in zip(actions["symbol"], actions["ex_date"], actions["ratio"]):
+            ix = rows.get(sym)
+            if ix is None:
+                continue
+            ix = ix[dates[ix] < np.datetime64(ex)] if pd.notna(ex) else ix[:0]
+            for c in PRICE_COLS:
+                arr[c][ix] = arr[c][ix] / r
+            arr["volume"][ix] = arr["volume"][ix] * r
+        for c, v in arr.items():
+            df[c] = v
+        if "traded_value" in df:
+            df["traded_value"] = df["close"] * df["volume"]
         return df
     for a in actions.itertuples():
         m = (df["symbol"] == a.symbol) & (df["date"] < a.ex_date)
