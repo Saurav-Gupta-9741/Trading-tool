@@ -7,7 +7,10 @@ What this builds, all from the bhavcopy itself:
 * corporate actions: NSE writes the adjusted previous close (PREV_CLOSE) on an ex-date. The ratio between the last
   close we have and that PREV_CLOSE is the split / bonus / rights factor, so splits and bonuses are found exactly, with
   no hard-coded list. Where the mirror misses the day before an ex-date, the price-and-volume detector fills in.
-* index: NIFTYBEES (the Nifty 50 ETF) stands in for the Nifty 50 index. It tracks the index closely, minus fees.
+* index: NIFTYBEES (the Nifty 50 ETF) stands in for the Nifty 50 index. It tracks the index closely, minus fees. Its
+  price keeps the dividends the fund receives (close to a total-return index), while stock prices here are adjusted
+  only for splits, bonuses and rights (dividends left out, as in the bhavcopy). Comparisons of stock books with this
+  index are therefore tilted against the stocks by about their dividend yield; stock-vs-stock comparisons are not.
 * volatility regime: 20-day realised volatility of NIFTYBEES stands in for India VIX, which is not in the bhavcopy.
 * sector series: equal-weight daily return of the liquid stocks in each sector (sector labels from config), so the
   sector features need no outside index feed.

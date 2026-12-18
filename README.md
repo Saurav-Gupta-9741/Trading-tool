@@ -109,6 +109,15 @@ year over the basket (t 1.9), but the US files hold only stocks still listed tod
 flattered by that bias, so this is not trusted until it is re-tested on point-in-time index members. The success gate
 fails in both markets. The locked last 12 months are untouched.
 
+**Dividends (checked 18 Dec 2026).** India stock prices come straight from the bhavcopy, adjusted for splits, bonuses
+and rights only: dividends are left out, so each ex-date shows as a small loss for the stocks, the top 10 and the
+basket. The benchmark, NIFTYBEES, is an ETF whose price keeps the dividends it receives (it ran about 1% a year
+ahead of the Nifty 50 price index from Jun 2015 to Nov 2025, about the Nifty's dividend yield less fees). So "Index a
+year" for India is close to a total return while the top 10 and the basket are price only: against the Nifty, the
+stock books are understated by roughly their dividend yield (about 1% a year). Top 10 against basket is like for like
+(both price only). US files are pre-adjusted (dividends included) and the US index is built from them, so all US
+comparisons are like for like.
+
 ## Data fix (17 Dec 2026): splits and bonuses left in the India prices
 
 While drawing the charts, Reliance's 1:1 bonus on 28 Oct 2024 showed up as a one-day 50% "crash". NSE's own
