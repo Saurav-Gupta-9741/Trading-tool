@@ -108,6 +108,8 @@ class Settings:
     # uses the static meta sector instead. Breadth is measured over the breadth_pool most traded stocks each day.
     # Tested 18 Dec 2026 (reports/sig_features_plan.md): neither peers alone nor peers + breadth beat the baseline in
     # both markets (breadth turned the model into a market timer: worse HIGH signals, deeper falls), so both stay off.
+    # rs_sector_60 uses a static map of today's index members (a look-ahead); off unless the map is point-in-time.
+    static_sector_feature: bool = False
     sector_features: bool = False
     breadth_features: bool = False
     sector_windows: tuple = (20, 60)

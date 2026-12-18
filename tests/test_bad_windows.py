@@ -45,3 +45,14 @@ def test_bonus_with_flat_volume_is_detected_and_a_panic_crash_is_not():
     crash.loc[40:, "volume"] = 9e6 * 6                   # panic selling: traded value jumps
     crash.loc[40:44, "volume"] = 9e6 * 12
     assert detect_corporate_actions(crash).empty
+
+
+def test_static_sector_feature_is_left_out_of_the_model_by_default():
+    import pandas as pd
+    from ce.config import SETTINGS
+    from ce.features.relative import feature_cols
+    from ce.features.technical import FEATURES
+    df = pd.DataFrame({c: [0.0] for c in FEATURES})
+    assert "rs_sector_60" not in feature_cols(FEATURES, df, SETTINGS)
+    from dataclasses import replace
+    assert "rs_sector_60" in feature_cols(FEATURES, df, replace(SETTINGS, static_sector_feature=True))

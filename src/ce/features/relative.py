@@ -50,6 +50,10 @@ def add_relative(df: pd.DataFrame, ranker=None) -> pd.DataFrame:
 
 def feature_cols(base: list[str], df: pd.DataFrame, s) -> list[str]:
     cols = [c for c in base if c in df.columns]
+    if not getattr(s, "static_sector_feature", False):
+        # rs_sector_60 comes from a sector map of TODAY's index members: whether a stock has a value at all tells the
+        # model it later made the index (India: +1.7 pts of 20-day return), so it is a look-ahead and stays out.
+        cols = [c for c in cols if c != "rs_sector_60"]
     if getattr(s, "xs_features", False):
         cols += [c for c in XS_FEATURES if c in df.columns and c not in cols]
     if getattr(s, "event_features", False):
