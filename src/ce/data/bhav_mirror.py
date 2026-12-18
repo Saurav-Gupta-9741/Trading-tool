@@ -235,6 +235,9 @@ def actions_from_prev_close(raw: pd.DataFrame, min_ratio: float = 1.10, band: fl
       compounded over the missing weekdays, on a real factor, and held afterwards; over a hole of weeks, only a fall
       of more than ``long_gap_ratio`` x the market's that holds and lifts share volume with it.
 
+    * after a short hole of the stock's own (1-5 sessions): an adjusted PREV_CLOSE or an open beyond the band from
+      our last close, held, and on a real factor.
+
     Prices below ``min_price`` are skipped: one tick there is more than a band. A missed day cannot be told apart from
     a holiday, so smaller changes inside a long hole of the mirror (May-June 2025) are missed."""
     raw, consecutive, gap_day = calendar_flags(raw)
@@ -301,6 +304,22 @@ def actions_from_prev_close(raw: pd.DataFrame, min_ratio: float = 1.10, band: fl
                 & (vr > adj / 2.5))
     kind = np.where(gap_hit | long_hit, "prev_close_after_gap", kind)
     use = np.where(gap_hit, near3, np.where(long_hit, np.where(on3, near3, adj), use))
+
+    # 4. the first row after a short hole of the stock's own (a few sessions suspended around a split or a
+    #    consolidation): NSE's PREV_CLOSE, if it adjusted it, or the open, beyond the band from our last close,
+    #    held, and on a real factor (the hole hides the market's move, so an odd ratio is not trusted here)
+    days_all = pd.DatetimeIndex(np.sort(raw["date"].unique()))
+    dn = pd.Series(np.arange(len(days_all)), index=days_all).reindex(raw["date"]).to_numpy()
+    own_hole = np.r_[0, np.diff(dn)] - 1
+    short = ~consecutive & (sym == np.r_[None, sym[:-1]]) & (own_hole >= 1) & (own_hole <= 5) \
+        & (pcl >= min_price) & (prior >= min_price) & ~np.isfinite(use)
+    r4 = np.where(np.abs(np.log(r1)) > np.log(band), r1, np.where(np.abs(np.log(r1)) < 0.005, fo, np.nan))
+    hold4 = np.where(r4 > 1, prior / fwd > 1 / hold_level, prior / fwd < hold_level)
+    mag4 = np.where(r4 >= 1, r4, 1 / r4)
+    near4, on4 = _snap(np.where(np.isfinite(mag4), mag4, 1.0))
+    hit4 = short & np.isfinite(r4) & (mag4 > band) & on4 & hold4 & steady
+    kind = np.where(hit4, np.where(np.abs(np.log(r1)) > np.log(band), "prev_close", "price_band"), kind)
+    use = np.where(hit4, np.where(r4 >= 1, near4, 1 / near4), use)
 
     m = np.isfinite(use)
     return pd.DataFrame({"symbol": sym[m], "ex_date": raw["date"].to_numpy()[m], "ratio": use[m].astype(float),

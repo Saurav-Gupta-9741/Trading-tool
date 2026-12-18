@@ -233,3 +233,24 @@ def test_partial_file_is_a_missing_day():
     out, dropped = bm.drop_partial_days(raw)
     assert dropped == [str(days[30].date())]
     assert days[30] not in set(out["date"]) and out["date"].nunique() == 39
+
+
+def test_split_after_a_short_suspension_is_found_but_a_relisting_is_not():
+    """Dolphin 2024 (10:1 split after one session off) and a 1:10 consolidation whose PREV_CLOSE NSE adjusted
+    (CCAvenue 2026) are share-count changes; a stock relisted after two years with a discovered price is not."""
+    days = pd.bdate_range("2023-01-01", periods=300)
+    syms = ["SPLITHOLE", "CONSOL", "RELIST"] + [f"S{i}" for i in range(40)]
+    raw = _unadjusted(days, syms)
+    raw = raw[~((raw["symbol"] == "SPLITHOLE") & (raw["date"] == days[100]))]
+    raw = raw[~((raw["symbol"] == "CONSOL") & raw["date"].isin(days[150:154]))]
+    raw = raw[~((raw["symbol"] == "RELIST") & raw["date"].isin(days[20:280]))].reset_index(drop=True)
+    for sym, i, f in (("SPLITHOLE", 101, 10 * 0.98), ("CONSOL", 154, 0.1), ("RELIST", 280, 2.0)):
+        m = (raw["symbol"] == sym) & (raw["date"] >= days[i])
+        raw.loc[m, ["open", "high", "low", "close"]] /= f
+        s = raw["symbol"] == sym
+        raw.loc[s, "prev_close"] = raw.loc[s, "close"].shift(1).fillna(100.0).to_numpy()
+    first = (raw["symbol"] == "CONSOL") & (raw["date"] == days[154])
+    raw.loc[first, "prev_close"] /= 0.1                          # NSE wrote the consolidated previous close
+    acts = bm.actions_from_prev_close(raw).set_index("symbol")
+    assert set(acts.index) == {"SPLITHOLE", "CONSOL"}
+    assert abs(acts.loc["SPLITHOLE", "ratio"] - 10) < 1e-9 and abs(acts.loc["CONSOL", "ratio"] - 0.1) < 1e-9
