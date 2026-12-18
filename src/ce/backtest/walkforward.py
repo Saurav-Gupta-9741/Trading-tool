@@ -27,6 +27,12 @@ def assert_no_holdout(df: pd.DataFrame, h_start: pd.Timestamp, where: str = "") 
         raise HoldoutViolation(f"{int(bad.sum())} rows touch the locked holdout ({h_start.date()}) {where}")
 
 
+def effective_embargo(embargo_days: int, horizon: int) -> int:
+    """Embargo actually used: at least one full label horizon, so a longer horizon widens it automatically (the
+    purge already follows each row's own label_end)."""
+    return max(int(embargo_days), int(horizon))
+
+
 @dataclass
 class Fold:
     k: int

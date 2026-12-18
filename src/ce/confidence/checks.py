@@ -208,7 +208,10 @@ class Specialist:
 
 def fit_specialists(train: pd.DataFrame, s) -> dict:
     """Fit every specialist on ``train`` (rows known before the block it will score)."""
-    return {n: Specialist(n, s.specialist_Cs, s.specialist_winsor_q, s.specialist_val_share, s.embargo_days,
+    from ce.backtest.walkforward import effective_embargo
+
+    emb = effective_embargo(s.embargo_days, getattr(s, "horizon", s.embargo_days))
+    return {n: Specialist(n, s.specialist_Cs, s.specialist_winsor_q, s.specialist_val_share, emb,
                           s.seed).fit(train) for n in SPECIALISTS}
 
 

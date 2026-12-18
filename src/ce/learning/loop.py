@@ -18,13 +18,13 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from ce.backtest.walkforward import holdout_start, inner_split, research_mask
+from ce.backtest.walkforward import effective_embargo, holdout_start, inner_split, research_mask
 from ce.config import DISCLAIMER, Settings
 from ce.confidence import checks as ck
 from ce.confidence.conformal import PriceRange, reliability
 from ce.confidence.lookalike import LookalikeIndex
 from ce.confidence.scoring import Stacker, thresholds
-from ce.features.relative import feature_cols, train_target
+from ce.features.relative import feature_cols, fit_primary
 from ce.learning.tuning import POOL_COLS, Recalibrator, Rules, in_regime, ranking_skill, tune
 from ce.features.technical import FEATURES
 from ce.labels.triple_barrier import triple_barrier
@@ -81,10 +81,10 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
         df = df[research_mask(df, holdout_start(panel["date"], s.holdout_months))]
     df = df.reset_index(drop=True)
     tdays = pd.DatetimeIndex(sorted(prices["date"].unique()))
-    fit_idx, cal_idx = inner_split(df, df.index.to_numpy(), 12, s.embargo_days, tdays)
+    fit_idx, cal_idx = inner_split(df, df.index.to_numpy(), 12, effective_embargo(s.embargo_days, s.horizon), tdays)
     fit, cal = df.loc[fit_idx], df.loc[cal_idx].copy()
     cols = feature_cols(FEATURES, df, s)
-    m_a = lgbm.fit(fit[cols], train_target(fit, s), s.seed)
+    m_a = fit_primary(fit[cols], fit, s, s.seed)
     cal["p_primary"] = lgbm.predict(m_a, cal[cols])
     cal["candidate"] = (cal.groupby("date")["p_primary"].rank(ascending=False, method="first") <= s.candidates_per_day).to_numpy()
     base = float(fit["label"].mean())
@@ -126,7 +126,7 @@ def train_live(panel: pd.DataFrame, s: Settings, ledger: Ledger, prices: pd.Data
         rules = tune(pool[POOL_COLS], be, s)
         if s.target_precision is None:
             thr_high = be + rules.margin
-    primary = lgbm.fit(df[cols], train_target(df, s), s.seed)
+    primary = fit_primary(df[cols], df, s, s.seed)
     pr = PriceRange(0.8).fit(fit[cols], fit["fwd_ret"], cal[cols], cal["fwd_ret"], s.seed)
     lm = LiveModel(str(df["date"].max().date()), primary, st, pr, thr_low, thr_high, base, rates, cols,
                    float(df.loc[df["label"] == 1, "hold_days"].median()), use_holdout,

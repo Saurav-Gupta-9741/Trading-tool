@@ -56,7 +56,7 @@ class Settings:
     # --- walk-forward
     train_years_min: int = 4            # first training window
     test_months: int = 6                # each test block
-    embargo_days: int = 20              # gap after each test block (and purge of overlapping labels)
+    embargo_days: int = 20              # gap after each test block; at least `horizon` is used (walkforward.effective_embargo)
     holdout_months: int = 12            # locked; never used before the final check
 
     # --- signals
@@ -91,7 +91,10 @@ class Settings:
     skill_gate: bool = False
     # Market-relative modelling (features/relative.py): xs_features adds within-day ranks of the stock features,
     # residual (net-of-index) 1- and 5-day reversal and 12-1 month momentum; train_target "relative" trains the primary
-    # model to rank stocks against the day's median forward return instead of on the barrier hit.
+    # model to rank stocks against the day's median forward return instead of on the barrier hit; "xs_rank" makes the
+    # primary a regressor on the within-day rank of the volatility-normalised forward return (fwd_ret / (ATR% x
+    # sqrt(horizon))), so it learns stock picking, not market timing, and its score also ranks the ranked portfolio.
+    # The embargo used is max(embargo_days, horizon), so a longer horizon widens it (the purge follows label_end).
     xs_features: bool = True          # on since 17 Dec 2026: better odds error and HIGH results in India and the US
     train_target: str = "barrier"
     # Event features (features/events.py): the stock's largest volume spike in the last event_window days and, where
@@ -122,6 +125,7 @@ class Settings:
     rank_every: int = 20              # ranked portfolio: re-rank every this many trading days (fixed a priori)
     rank_model: bool = False          # also fit a ranker on market-relative forward returns; the ranked portfolio uses it
     rank_buffer: float = 2.0          # ranked portfolio: keep a holding while it ranks within top buffer x n (fixed a priori)
+    rank_min_coverage: float = 0.5    # ranked portfolio: skip decision dates with < this share of the median names scored
     rank_regime: bool = False         # ranked portfolio: hold cash while the index is below its 200-day average
     hedge_lookback: int = 250         # days of past returns used to size the market hedge in the market-neutral test
 

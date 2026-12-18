@@ -61,9 +61,41 @@ def feature_cols(base: list[str], df: pd.DataFrame, s) -> list[str]:
 def train_target(df: pd.DataFrame, s) -> pd.Series:
     """What the primary model learns. 'barrier' = hit the +ATR target before the stop (the trading label).
     'relative' = the stock's forward return beat the day's median across the universe (a market-neutral ranking
-    target). The odds shown are still calibrated to the barrier label afterwards."""
-    if getattr(s, "train_target", "barrier") == "relative" and "fwd_ret" in df:
+    target). 'xs_rank' = the stock's within-day percentile rank (0..1) of its volatility-normalised forward return,
+    see ``xs_rank_target``; a regression target (NaN where the forward return or ATR is missing). The odds shown are
+    still calibrated to the barrier label afterwards."""
+    tt = getattr(s, "train_target", "barrier")
+    if tt == "xs_rank":
+        return xs_rank_target(df, getattr(s, "horizon", 20))
+    if tt == "relative" and "fwd_ret" in df:
         r = df.groupby("date")["fwd_ret"].rank(pct=True)
         y = (r > 0.5).astype(float)
         return y.where(r.notna(), df["label"]).astype(int)
     return df["label"].astype(int)
+
+
+def is_regression(s) -> bool:
+    """True when the primary model is a regressor (continuous target) rather than the barrier classifier."""
+    return getattr(s, "train_target", "barrier") == "xs_rank"
+
+
+def xs_rank_target(df: pd.DataFrame, horizon: int) -> pd.Series:
+    """Cross-sectional, volatility-normalised target: fwd_ret / (atr_pct x sqrt(horizon)), ranked within each date
+    (pct, 0..1]. The day's common move drops out (same rank whatever the market did), and dividing by the stock's own
+    ATR% (known at the close of t) stops the ranking from rewarding sheer volatility. fwd_ret is the log return from
+    the open of t+1 to the close of t+horizon: future prices are used only as the target, and the purge (label_end =
+    t+horizon) covers that window."""
+    z = df["fwd_ret"] / (df["atr_pct"].where(df["atr_pct"] > 0) * np.sqrt(max(int(horizon), 1)))
+    return z.groupby(df["date"]).rank(pct=True)
+
+
+def fit_primary(X: pd.DataFrame, df: pd.DataFrame, s, seed: int = 7):
+    """Fit the primary model on ``train_target`` (classifier for the barrier/relative labels, regressor for
+    xs_rank, trained only on rows whose target is known). ``lgbm.predict`` handles both."""
+    from ce.models import lgbm
+
+    y = train_target(df, s)
+    if is_regression(s):
+        ok = y.notna().to_numpy()
+        return lgbm.fit_regressor(X[ok], y[ok], seed)
+    return lgbm.fit(X, y, seed)
