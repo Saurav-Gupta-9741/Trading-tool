@@ -112,3 +112,39 @@ def test_index_is_equal_weight_of_same_day_returns():
     assert np.isclose(r.iloc[1], np.log(11 / 10) / 1)        # only A traded on both day 1 and day 2
     assert np.isclose(r.iloc[2], np.log(12 / 11))            # B skipped: no day-2 close
     assert np.isclose(idx["open"].iloc[1], idx["close"].iloc[0] * np.exp(np.log(11 / 10)))
+
+
+def test_pool_is_chosen_point_in_time(tmp_path):
+    """The pool must not be picked by traded value in the file's last year: a stock that was big early and then
+    faded belongs in it, as it was tradeable then; a stock that only became big later must not push it out."""
+    days = pd.bdate_range("2020-01-01", periods=300)
+    early = _stock(days, 100, 1, vol=1.0)
+    early.loc[:149, "Volume"] = 1e6                     # very liquid in the first half, then nearly dead
+    late = _stock(days, 100, 2, vol=1.0)
+    late.loc[150:, "Volume"] = 1e6                      # a future winner: liquid only in the second half
+    _write(tmp_path, "EARLY", early)
+    _write(tmp_path, "LATE", late)
+    _write(tmp_path, "MID", _stock(days, 100, 3, vol=1000.0))
+    d = world.build(tmp_path, start="2019-01-01", top=1, min_days=200, rank_days=60, workers=1)
+    assert set(d["prices"]["symbol"]) == {"EARLY", "LATE"}
+
+
+def test_index_holds_only_stocks_in_the_top_that_day(tmp_path):
+    """The pool keeps every stock that was ever in the top, so the index must not average a stock on days it was far
+    outside it: SMALL is illiquid (and runs up 40%) in the first half and only joins the top later."""
+    days = pd.bdate_range("2020-01-01", periods=300)
+    a, b = _stock(days, 100, 1, vol=2000.0), _stock(days, 100, 2, vol=1000.0)
+    small = _stock(days, 10, 3, vol=1.0)
+    small.loc[:149, "Close"] = 10 * np.exp(np.linspace(0, np.log(1.4), 150))
+    small.loc[:149, "Open"] = small.loc[:149, "Close"]
+    small["High"], small["Low"] = small[["Open", "Close"]].max(axis=1) * 1.01, small[["Open", "Close"]].min(axis=1) * 0.99
+    small.loc[150:, "Volume"] = 1e7
+    for s, df in (("AAA", a), ("BBB", b), ("SMALL", small)):
+        _write(tmp_path, s, df)
+    d = world.build(tmp_path, start="2019-01-01", top=2, min_days=200, rank_days=60, workers=1)
+    assert set(d["prices"]["symbol"]) == {"AAA", "BBB", "SMALL"}
+    r = np.log(d["index"].set_index("date")["close"]).diff()
+    c = d["prices"].pivot(index="date", columns="symbol", values="close")
+    ab = np.log(c[["AAA", "BBB"]]).diff().mean(axis=1)
+    sl = slice(days[70], days[140])
+    assert np.allclose(r[sl], ab[sl])

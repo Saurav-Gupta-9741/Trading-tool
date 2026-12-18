@@ -89,6 +89,8 @@ def test_bonus_after_missing_day_is_still_found():
     b = m & (raw["symbol"] == "BONUSCO")
     raw.loc[b, ["open", "high", "low", "close"]] /= 4 / 3
     raw.loc[b, "prev_close"] /= 4 / 3
+    later = (raw["symbol"] == "BONUSCO") & (raw["date"] > days[41])     # a bonus is for good: the price stays down
+    raw.loc[later, ["open", "high", "low", "close", "prev_close"]] /= 4 / 3
     acts = bm.actions_from_prev_close(raw)
     assert list(acts["symbol"]) == ["BONUSCO"]
     assert abs(acts["ratio"].iloc[0] - 4 / 3) < 1e-9
@@ -97,3 +99,158 @@ def test_bonus_after_missing_day_is_still_found():
 def test_funds_are_not_stocks():
     assert bm.NOT_STOCKS.search("LIQUIDBEES") and bm.NOT_STOCKS.search("GOLDBEES") and bm.NOT_STOCKS.search("LIQUIDCASE")
     assert not bm.NOT_STOCKS.search("BHARATFORG") and not bm.NOT_STOCKS.search("RELIANCE")
+
+
+def test_fund_house_etfs_are_not_stocks():
+    """Gold, silver and index ETFs that sat in the stock universe (HDFCSILVER, TATSILV, TATAGOLD were top-100 by
+    traded value in the 2025-26 metals rally) or among the kept symbols."""
+    etfs = ["HDFCSILVER", "TATSILV", "TATAGOLD", "HDFCGOLD", "AXISGOLD", "KOTAKGOLD", "ICICIGOLD", "SETFGOLD",
+            "SBISILVER", "SILVER", "SILVER1", "GOLDSHARE", "GOLDADD", "KOTAKNIFTY", "ICICINIFTY", "NIFTYIWIN",
+            "SETFNIF50", "SETFNIFBK", "SBINIFTY50", "SBIBANKNIF", "ICICIBANKN", "RELGOLD", "RETFMID150", "ICICILIQ",
+            "KOTAKSILVE", "ALPHA", "PSUBANK", "HDFCMFGETF"]
+    assert [e for e in etfs if not bm.NOT_STOCKS.search(e)] == []
+    stocks = ["ICICIBANK", "KOTAKBANK", "AXISBANK", "HDFCBANK", "SBIN", "SBICARD", "SKYGOLD", "SHANTIGOLD", "GOLDIAM",
+              "UTIAMC", "TATASTEEL", "TATACONSUM", "SILVERTUC", "ALPHAGEO", "RELINFRA", "HDFCLIFE", "LICI", "DSPL"]
+    assert [x for x in stocks if bm.NOT_STOCKS.search(x)] == []
+
+
+def _unadjusted(days, syms):
+    """Raw bhavcopy rows the way the mirror writes them: PREV_CLOSE is simply the previous session's close."""
+    raw = _raw(days, syms)
+    raw = raw.sort_values(["symbol", "date"]).reset_index(drop=True)
+    return raw
+
+
+def _set_path(raw, sym, start_idx, days, factor):
+    """Divide `sym`'s prices from day `start_idx` on by `factor`, keeping PREV_CLOSE = previous close."""
+    m = (raw["symbol"] == sym) & (raw["date"] >= days[start_idx])
+    raw.loc[m, ["open", "high", "low", "close"]] /= factor
+    s = raw["symbol"] == sym
+    raw.loc[s, "prev_close"] = raw.loc[s, "close"].shift(1).fillna(raw.loc[s, "close"].iloc[0]).to_numpy()
+    return raw
+
+
+def test_split_with_unadjusted_prev_close_is_found_by_price_band():
+    """Titan 2011, Tata Motors 2011, IRCTC 2021: the mirror's PREV_CLOSE is NOT adjusted on the ex-date, and the
+    ex-day moves a few % too, so the old ratio tests missed them and history showed a fake -90% crash."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    syms = ["SPLIT10", "BONUS2", "DEMERGE"] + [f"S{i}" for i in range(60)]
+    raw = _unadjusted(days, syms)
+    raw = _set_path(raw, "SPLIT10", 30, days, 10 / 0.97)       # 10:1 split, stock also -3% on the ex-date
+    raw = _set_path(raw, "BONUS2", 35, days, 2 * 1.04)         # 1:1 bonus, stock -4% too
+    raw = _set_path(raw, "DEMERGE", 40, days, 1.42)            # demerger (NMDC 2022): an odd base-price reset
+    acts = bm.actions_from_prev_close(raw).set_index("symbol")
+    assert set(acts.index) == {"SPLIT10", "BONUS2", "DEMERGE"}
+    assert acts.loc["SPLIT10", "ex_date"] == days[30] and abs(acts.loc["SPLIT10", "ratio"] - 10) < 1e-9
+    assert acts.loc["BONUS2", "ex_date"] == days[35] and abs(acts.loc["BONUS2", "ratio"] - 2) < 1e-9
+    assert acts.loc["DEMERGE", "ex_date"] == days[40] and abs(acts.loc["DEMERGE", "ratio"] - 1.42) < 1e-6
+
+
+def test_one_day_misprint_is_not_an_action():
+    days = pd.bdate_range("2024-01-01", periods=60)
+    raw = _unadjusted(days, ["BADTICK"] + [f"S{i}" for i in range(60)])
+    m = (raw["symbol"] == "BADTICK") & (raw["date"] == days[30])
+    raw.loc[m, ["open", "high", "low", "close"]] /= 10                 # one bad row, then back to normal
+    s = raw["symbol"] == "BADTICK"
+    raw.loc[s, "prev_close"] = raw.loc[s, "close"].shift(1).fillna(100.0).to_numpy()
+    assert bm.actions_from_prev_close(raw).empty
+
+
+def test_moves_across_missing_days_are_not_actions():
+    """A stock that fell ~17% on a day the mirror misses (ratio 1.2, a "simple fraction"), or 33% over the mirror's
+    six-week hole of 2025, is a price move, not a bonus."""
+    days = pd.bdate_range("2024-01-01", periods=120)
+    syms = ["FELL", "FELL_LONG"] + [f"S{i}" for i in range(60)]
+    missing = {days[40]} | set(days[70:100])
+    raw = _raw(days, syms, missing=missing)
+    raw = raw.sort_values(["symbol", "date"]).reset_index(drop=True)
+    for sym, i, f in (("FELL", 41, 1.2), ("FELL_LONG", 100, 1.5)):
+        m = (raw["symbol"] == sym) & (raw["date"] >= days[i])
+        raw.loc[m, ["open", "high", "low", "close", "prev_close"]] /= f   # PREV_CLOSE = missing day's close
+    # every stock moves a little across each hole, so the mirror's gap days are recognisable
+    for i in (41, 100):
+        m = raw["date"] == days[i]
+        raw.loc[m, "prev_close"] *= 1.01
+    assert bm.actions_from_prev_close(raw).empty
+
+
+def test_split_inside_long_mirror_hole_is_found():
+    """Bajaj Finance's 1:2 split + 4:1 bonus (x10) fell inside the mirror's May-June 2025 hole: the price is a tenth
+    and the share volume ten times what it was, so it is a split; the old fraction test kept it, keep it still."""
+    days = pd.bdate_range("2024-01-01", periods=120)
+    syms = ["SPLIT_LONG"] + [f"S{i}" for i in range(60)]
+    missing = set(days[70:100])
+    raw = _raw(days, syms, missing=missing).sort_values(["symbol", "date"]).reset_index(drop=True)
+    m = (raw["symbol"] == "SPLIT_LONG") & (raw["date"] >= days[100])
+    raw.loc[m, ["open", "high", "low", "close", "prev_close"]] /= 10 * 0.98
+    raw.loc[m, "volume"] *= 10
+    raw.loc[raw["date"] == days[100], "prev_close"] *= 1.01
+    acts = bm.actions_from_prev_close(raw)
+    assert list(acts["symbol"]) == ["SPLIT_LONG"] and acts["ex_date"].iloc[0] == days[100]
+    assert abs(acts["ratio"].iloc[0] - 10) < 1e-9
+
+
+def test_renamed_symbol_keeps_its_history():
+    """INFOSYSTCH -> INFY (2011), LTI -> LTIM -> LTM: the new symbol's first PREV_CLOSE is the old symbol's last close.
+    A new listing the same day (PREV_CLOSE = its issue price) is not a rename."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    raw = _raw(days, ["CO"] + [f"S{i}" for i in range(5)])
+    co = raw["symbol"] == "CO"
+    for c in ("open", "high", "low", "close"):
+        raw.loc[co, c] *= np.linspace(1, 1.3, 60)
+    raw.loc[co, "prev_close"] = raw.loc[co, "close"].shift(1).fillna(100.0).to_numpy()
+    raw.loc[co & (raw["date"] <= days[20]), "symbol"] = "OLD"
+    raw.loc[co & (raw["date"] > days[20]) & (raw["date"] <= days[40]), "symbol"] = "MID"
+    raw.loc[co & (raw["date"] > days[40]), "symbol"] = "NEW"
+    ipo = raw[(raw["symbol"] == "S0") & (raw["date"] > days[40])].copy()
+    ipo["symbol"], ipo["prev_close"] = "IPO", 55.0    # listed on day 41, issue price 55
+    raw = pd.concat([raw, ipo], ignore_index=True)
+    ch = bm.symbol_changes(raw)
+    assert ch == {"OLD": "NEW", "MID": "NEW"}
+    out = bm.apply_symbol_changes(raw, ch)
+    assert out.loc[out["symbol"] == "NEW", "date"].nunique() == 60      # one unbroken history under today's name
+    assert "IPO" in set(out["symbol"])
+
+
+def test_trade_for_trade_series_fills_the_hole():
+    """A stock moved from EQ to BE (trade-for-trade) for a while is still trading: its BE rows fill the hole, and on
+    a day with both an EQ and a BE row the EQ row wins."""
+    days = pd.bdate_range("2024-01-01", periods=10)
+    eq = pd.DataFrame({"symbol": "X", "date": days, "series_rank": 0, "close": np.arange(10.0)})
+    be = eq.iloc[3:7].assign(series_rank=1, close=-1.0)
+    eq = eq.drop(index=[3, 4, 5])                      # EQ missing on days 3-5, BE present on days 3-6
+    out = bm.merge_series(pd.concat([be, eq], ignore_index=True))
+    assert list(out["date"]) == list(days)
+    assert list(out["close"]) == [0, 1, 2, -1, -1, -1, 6, 7, 8, 9]
+    assert "series_rank" not in out
+
+
+def test_partial_file_is_a_missing_day():
+    """The mirror's file for 2022-05-04 holds 10 stocks: it is dropped, not read as a day most stocks skipped."""
+    days = pd.bdate_range("2024-01-01", periods=40)
+    raw = _raw(days, [f"S{i}" for i in range(50)])
+    raw = raw[(raw["date"] != days[30]) | raw["symbol"].isin(["S0", "S1"])]
+    out, dropped = bm.drop_partial_days(raw)
+    assert dropped == [str(days[30].date())]
+    assert days[30] not in set(out["date"]) and out["date"].nunique() == 39
+
+
+def test_split_after_a_short_suspension_is_found_but_a_relisting_is_not():
+    """Dolphin 2024 (10:1 split after one session off) and a 1:10 consolidation whose PREV_CLOSE NSE adjusted
+    (CCAvenue 2026) are share-count changes; a stock relisted after two years with a discovered price is not."""
+    days = pd.bdate_range("2023-01-01", periods=300)
+    syms = ["SPLITHOLE", "CONSOL", "RELIST"] + [f"S{i}" for i in range(40)]
+    raw = _unadjusted(days, syms)
+    raw = raw[~((raw["symbol"] == "SPLITHOLE") & (raw["date"] == days[100]))]
+    raw = raw[~((raw["symbol"] == "CONSOL") & raw["date"].isin(days[150:154]))]
+    raw = raw[~((raw["symbol"] == "RELIST") & raw["date"].isin(days[20:280]))].reset_index(drop=True)
+    for sym, i, f in (("SPLITHOLE", 101, 10 * 0.98), ("CONSOL", 154, 0.1), ("RELIST", 280, 2.0)):
+        m = (raw["symbol"] == sym) & (raw["date"] >= days[i])
+        raw.loc[m, ["open", "high", "low", "close"]] /= f
+        s = raw["symbol"] == sym
+        raw.loc[s, "prev_close"] = raw.loc[s, "close"].shift(1).fillna(100.0).to_numpy()
+    first = (raw["symbol"] == "CONSOL") & (raw["date"] == days[154])
+    raw.loc[first, "prev_close"] /= 0.1                          # NSE wrote the consolidated previous close
+    acts = bm.actions_from_prev_close(raw).set_index("symbol")
+    assert set(acts.index) == {"SPLITHOLE", "CONSOL"}
+    assert abs(acts.loc["SPLITHOLE", "ratio"] - 10) < 1e-9 and abs(acts.loc["CONSOL", "ratio"] - 0.1) < 1e-9
