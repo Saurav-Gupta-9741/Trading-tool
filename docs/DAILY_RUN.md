@@ -56,7 +56,9 @@ lock file before the next run.
    US to 11 Nov); each card shows `model_trained_until`. The price features of the decision day itself are
    of course the latest ones.
 3. **Resolve**: every earlier prediction whose 20 trading days are complete in the data gets an `outcome` event
-   (hit target first or not, net return and R after 0.4% round-trip costs, exit date). Every earlier ranked list whose
+   (hit target first or not, net return and R after 0.4% round-trip costs, exit date, whether the next open was
+   inside the entry zone, and the longest run of missing weekdays inside the window). A stock that stops trading is
+   closed at its last bar once the market has gone 20 sessions past it, as in the backtest labels. Every earlier ranked list whose
    holding window is complete gets a `ranking_outcome` (top-10 return after costs against the equal-weight basket of
    that day's whole universe).
 4. **Learn**: decay test on each check (drops or restores a check), post-mortems on wrong HIGH signals.
@@ -65,8 +67,17 @@ lock file before the next run.
 6. **Rank**: the top 10 of the whole universe by the average of two within-day percentile ranks, the model's expected
    20-day move and 12-1 month momentum (`rank_blend="mom_12_1"`), appended to the ledger as one `ranking` event.
 7. A day is predicted once. A rerun for the same data date (a retried job) adds no predictions and no ranking; it
-   still resolves and rewrites the scoreboard.
+   still resolves and rewrites the scoreboard. If the data ends **before** the last predicted day (a rebuild from
+   fewer files), nothing is predicted either: a card for an older day would be logged long after its next open.
 8. Rebuilds the page and verifies the ledger; a broken chain makes the job fail.
+
+**Paper scoreboard rules** (`ce paper --source X`, and the page): HIGH and LOW cards are the paper trades. They count
+whether or not the next open was inside the entry zone (as in the backtest; the number that opened outside is shown).
+Cards made within 6 sessions after a hole in the data, and outcome windows that span a hole (3 or more weekdays with
+no prices), are left out of the hit rate and average R and counted separately. NO TRADE cards are scored too, as a
+yardstick. The ranked top 10 is scored per daily list: average return after costs from the next open to the open 20
+sessions later, against the equal-weight basket of that day's universe without costs. Daily lists overlap, so their
+results are not independent.
 
 ## What it writes
 

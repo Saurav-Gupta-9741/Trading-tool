@@ -236,7 +236,8 @@ def track_record(ledger: Ledger, level: str = "HIGH") -> tuple[float | None, int
 
 def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Settings, ledger: Ledger,
                 as_of: pd.Timestamp | None = None, log_it: bool = True,
-                results_calendar: pd.DataFrame | None = None) -> pd.DataFrame:
+                results_calendar: pd.DataFrame | None = None, extra: dict | None = None) -> pd.DataFrame:
+    """``extra``: fields added to every card before it is logged (e.g. a data-hole flag)."""
     as_of = as_of or panel["date"].max()
     today = panel[(panel["date"] == as_of) & panel["in_universe"] & panel["atr"].notna()].copy()
     if today.empty:
@@ -292,30 +293,57 @@ def predict_day(panel: pd.DataFrame, lm: LiveModel, prices: pd.DataFrame, s: Set
                 "level_before_filters": r["level_model"], "results_due_soon": bool(r["results_due_soon"]),
                 "vix_pause": bool(np.isfinite(vix.loc[i]) and vix.loc[i] > s.vix_pause_pct),
                 "track_record_high": {"hit_rate": hit, "n": n_hit}, "model_trained_until": lm.trained_on_until,
-                "disclaimer": DISCLAIMER}
+                "disclaimer": DISCLAIMER, **(extra or {})}
         if log_it:
             card["ledger_hash"] = ledger.record_prediction(card)
         cards.append(card)
     return pd.DataFrame(cards)
 
 
+def window_gap(dates, min_missing: int = 3) -> int:
+    """Largest run of weekdays with no prices inside a run of trading dates (0 if none reaches ``min_missing``). A
+    hole in the data (missing daily files) makes a 20-bar window cover more than 20 sessions and moves the entry."""
+    d = pd.DatetimeIndex(dates)
+    worst = 0
+    for a, b in zip(d[:-1], d[1:]):
+        m = len(pd.bdate_range(a, b)) - 2
+        worst = max(worst, m)
+    return worst if worst >= min_missing else 0
+
+
 def resolve(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
-    """Append an outcome for every open prediction whose 20-day window is now complete."""
+    """Append an outcome for every open prediction whose 20-day window is now complete. A stock that stopped trading
+    while the market went on for a full horizon is closed at its last bar (as in the backtest labels). Each outcome
+    also says whether the next open was inside the card's entry zone and whether the window spans a hole in the data;
+    the paper scoreboard keeps trades across a hole apart."""
     n = 0
+    cal = pd.DatetimeIndex(sorted(prices["date"].unique()))
     for e in ledger.open_predictions():
         p = e["payload"]
         g = prices[prices["symbol"] == p["symbol"]].sort_values("date").reset_index(drop=True)
         d = pd.Timestamp(p["decision_date"])
         pos = g.index[g["date"] == d]
-        if len(pos) == 0 or pos[0] + s.horizon >= len(g):
+        if len(pos) == 0:
             continue
         t = pos[0]
+        ended = False
+        if t + s.horizon >= len(g):
+            after_last = len(cal) - 1 - int(cal.searchsorted(g["date"].iloc[-1]))
+            if t + 1 >= len(g) or after_last < s.horizon:
+                continue
+            ended = True        # stopped trading: close at its last bar, like the backtest labels
         win = g.iloc[t: t + s.horizon + 1].reset_index(drop=True)
         atr = pd.Series(np.r_[p["atr"], np.full(len(win) - 1, np.nan)])
-        lab = triple_barrier(win, atr, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip).iloc[0]
+        lab = triple_barrier(win, atr, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip, ended=ended).iloc[0]
+        if not np.isfinite(lab["label"]):
+            continue
+        ez = p.get("entry_zone") or [np.nan, np.nan]
+        o1 = float(win["open"].iloc[1])
         ledger.record_outcome(e["hash"], {"label": int(lab["label"]), "ret_net": float(lab["ret_net"]),
                                           "r_mult": float(lab["r_mult"]), "exit_date": str(pd.Timestamp(lab["exit_date"]).date()),
-                                          "level": p["level"]})
+                                          "level": p["level"], "entry_open": o1,
+                                          "entry_in_zone": bool(ez[0] <= o1 <= ez[1]),
+                                          "data_gap_weekdays": window_gap(win["date"]), "stock_ended": ended})
         n += 1
     return n
 
@@ -327,7 +355,8 @@ def outcomes_frame(ledger: Ledger) -> pd.DataFrame:
         p = preds.get(e["payload"]["prediction"])
         if p:
             rows.append({**{k: p[k] for k in ("symbol", "decision_date", "level", "odds")},
-                         **{k: p[k] for k in ("checks_agree", "checks_active", "odds_raw", "vix_pct", "idx_above_ma200") if k in p},
+                         **{k: p[k] for k in ("checks_agree", "checks_active", "odds_raw", "vix_pct", "idx_above_ma200",
+                                              "data_gap_recent") if k in p},
                          **{f"v_{k}": v for k, v in p["votes"].items()}, **e["payload"]})
     return pd.DataFrame(rows)
 
@@ -467,8 +496,10 @@ def resolve_rankings(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
         r_all, _ = _open_exit_returns(prices, p.get("universe", top), d, hold, 0.0)
         top_ret = float(np.mean(list(r_top.values()))) if r_top else None
         bas_ret = float(np.mean(list(r_all.values()))) if r_all else None
+        cal = pd.DatetimeIndex(sorted(prices["date"].unique()))
         ledger.append("ranking_outcome", {
             "ranking": e["hash"], "decision_date": p["decision_date"], "exit_date": str(x_day.date()),
+            "data_gap_weekdays": window_gap(cal[(cal >= d) & (cal <= x_day)]),
             "top_ret_net": top_ret, "basket_ret": bas_ret,
             "excess": None if top_ret is None or bas_ret is None else top_ret - bas_ret,
             "per_symbol": {k: round(v, 5) for k, v in r_top.items()}, "n_basket": len(r_all)})
@@ -486,8 +517,15 @@ def paper_scoreboard(ledger: Ledger, s: Settings) -> dict:
     open, stop 1 ATR, target 2 ATR, 20 sessions, costs included); NO TRADE cards are resolved too, as a yardstick."""
     preds = [e["payload"] for e in ledger.events("prediction")]
     df = outcomes_frame(ledger)
-    out = {"predictions": len(preds), "resolved": int(len(df)), "levels": {}, "cost_round_trip": s.cost_round_trip}
     done = set(zip(df["symbol"], df["decision_date"])) if len(df) else set()
+    gap = pd.Series(False, index=df.index)
+    for c in ("data_gap_weekdays", "data_gap_recent"):   # outcome window, or the decision day's own features
+        if c in df:
+            gap |= df[c].fillna(0).astype(float) > 0
+    out = {"predictions": len(preds), "resolved": int(len(df)), "levels": {}, "cost_round_trip": s.cost_round_trip,
+           "left_out_for_data_holes": int(gap.sum()),
+           "opened_outside_zone": int((df["entry_in_zone"] == False).sum()) if "entry_in_zone" in df else 0}  # noqa: E712
+    df = df[~gap.to_numpy(bool)]
     for lv in ("HIGH", "LOW", "NO TRADE"):
         logged = [p for p in preds if p.get("level") == lv]
         open_ = [p for p in logged if (p["symbol"], p["decision_date"]) not in done]
@@ -504,10 +542,11 @@ def paper_scoreboard(ledger: Ledger, s: Settings) -> dict:
                      "avg_R": float(trades["r_mult"].mean()) if len(trades) else None,
                      "open": sum(out["levels"][lv]["open"] for lv in ("HIGH", "LOW"))}
     rk = [e for e in ledger.events("ranking")]
-    ro = [e["payload"] for e in ledger.events("ranking_outcome")]
-    done_r = {o["ranking"] for o in ro}
+    ro_all = [e["payload"] for e in ledger.events("ranking_outcome")]
+    done_r = {o["ranking"] for o in ro_all}
+    ro = [o for o in ro_all if not o.get("data_gap_weekdays")]
     ex = [o["excess"] for o in ro if o.get("excess") is not None]
-    out["ranked"] = {"logged": len(rk), "resolved": len(ro),
+    out["ranked"] = {"logged": len(rk), "resolved": len(ro), "left_out_for_data_holes": len(ro_all) - len(ro),
                      "avg_top_ret_net": float(np.mean([o["top_ret_net"] for o in ro if o.get("top_ret_net") is not None])) if ro else None,
                      "avg_basket_ret": float(np.mean([o["basket_ret"] for o in ro if o.get("basket_ret") is not None])) if ro else None,
                      "avg_excess": float(np.mean(ex)) if ex else None,

@@ -279,7 +279,9 @@ const drawPaper=()=>{
   [String(K.resolved??0)+' of '+String(K.logged??0),'daily top-10 lists finished their 20 days'+(K.avg_excess!=null?`; on average ${spct(K.avg_excess)} against all stocks`:'')]];
  el.innerHTML=items.map(([v,l])=>`<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
  const due=[H.first_due,L.first_due,N.first_due].filter(Boolean).sort()[0];
- document.getElementById('paper-note').textContent=P.note+(due?` The first open signal can be scored around ${day(due)}, once the data reaches that date.`:'')+` ${P.predictions} signals logged in all (${N.logged??0} of them "No trade", which are scored too as a yardstick).`;
+ document.getElementById('paper-note').textContent=P.note+(due?` The first open signal can be scored around ${day(due)}, once the data reaches that date.`:'')+` ${P.predictions} signals logged in all (${N.logged??0} of them "No trade", which are scored too as a yardstick).`
+  +(P.left_out_for_data_holes?` ${P.left_out_for_data_holes} finished signals are left out because their 20 days span a hole in the price data.`:'')
+  +(P.opened_outside_zone?` ${P.opened_outside_zone} opened outside their entry zone; they still count, as in the backtest.`:'');
 };
 const drawScore=()=>{
  const S=D.score,sec=document.getElementById('score');

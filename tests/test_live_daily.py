@@ -107,6 +107,11 @@ def test_two_markets_daily_run_end_to_end(small_market, tmp_path):
         assert lg.verify().ok
     sa = base.for_market("mkt_a")
     la = Ledger(sa.ledger_path)
+    n_pred = sum(1 for _ in la.events("prediction"))
+    earlier = pd.Timestamp(sorted(d for d in panel["date"].unique() if d < days[0])[-1])
+    back = nightly.run_once(small_market, panel, sa, la, earlier, sa.cards_dir)   # data went back in time
+    assert back.get("older_than_ledger") and back["cards"] == 0
+    assert sum(1 for _ in la.events("prediction")) == n_pred
     assert sum(1 for _ in la.events("ranking")) == len(days)
     assert sum(1 for _ in la.events("ranking_outcome")) == 2           # 23 days: the first two lists finished 21 sessions
     paper = json.loads((sa.cards_dir / f"paper_{days[-1].date()}.json").read_text())
@@ -116,3 +121,40 @@ def test_two_markets_daily_run_end_to_end(small_market, tmp_path):
     page = nightly.write_page(base, "mkt_b")
     txt = page.read_text()
     assert "mkt_a" in txt and "mkt_b" in txt and "not investment advice" in txt.lower()
+
+
+def test_resolve_flags_holes_zone_and_ended_stocks(tmp_path):
+    s = replace(SETTINGS, horizon=5, cost_round_trip=0.0)
+    p = _prices(30)
+    d = p["date"].unique()
+    holed = p[~p["date"].isin(d[12:16])]                 # 4 weekdays with no file inside the window
+    ended = p[(p["symbol"] != "DOWN") | (p["date"] <= d[11])]
+    lg = Ledger(tmp_path / "l.jsonl")
+    card = {"decision_date": str(pd.Timestamp(d[10]).date()), "atr": 2.0, "level": "HIGH", "votes": {}, "odds": 0.4}
+    lg.record_prediction({**card, "symbol": "UP", "entry_zone": [110.5, 111.5]})     # next open 111: inside
+    lg.record_prediction({**card, "symbol": "FLAT", "entry_zone": [101.0, 102.0]})   # next open 100: outside
+    assert loop.resolve(lg, holed, s) == 2
+    out = {e["payload"]["prediction"]: e["payload"] for e in lg.events("outcome")}
+    preds = {e["payload"]["symbol"]: e["hash"] for e in lg.events("prediction")}
+    assert out[preds["UP"]]["entry_in_zone"] and not out[preds["FLAT"]]["entry_in_zone"]
+    assert out[preds["UP"]]["data_gap_weekdays"] == 4
+    sb = loop.paper_scoreboard(lg, s)
+    assert sb["left_out_for_data_holes"] == 2 and sb["trades"]["resolved"] == 0 and sb["opened_outside_zone"] == 1
+    # a stock that stopped trading closes at its last bar once the market has gone a full horizon past it
+    lg2 = Ledger(tmp_path / "l2.jsonl")
+    lg2.record_prediction({**card, "symbol": "DOWN", "entry_zone": [0, 1e9]})
+    assert loop.resolve(lg2, ended[ended["date"] <= d[15]], s) == 0
+    assert loop.resolve(lg2, ended, s) == 1
+    o = next(lg2.events("outcome"))["payload"]
+    assert o["stock_ended"] and o["exit_date"] == str(pd.Timestamp(d[11]).date())
+
+
+def test_scoreboard_leaves_out_cards_made_just_after_a_data_hole(tmp_path):
+    lg = Ledger(tmp_path / "l.jsonl")
+    base = {"decision_date": "2024-01-02", "odds": 0.4, "votes": {}, "level": "HIGH", "symbol": "A"}
+    h1 = lg.record_prediction({**base, "data_gap_recent": 4})
+    h2 = lg.record_prediction({**base, "symbol": "B", "data_gap_recent": 0})
+    for h in (h1, h2):
+        lg.record_outcome(h, {"label": 0, "ret_net": -0.02, "r_mult": -1.1, "exit_date": "2024-01-10", "level": "HIGH"})
+    sb = loop.paper_scoreboard(lg, SETTINGS)
+    assert sb["trades"]["resolved"] == 1 and sb["left_out_for_data_holes"] == 1

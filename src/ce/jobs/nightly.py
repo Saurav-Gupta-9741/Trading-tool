@@ -80,15 +80,26 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
     day = str(as_of.date())
     base = {"as_of": day, "market": s.market, "resolved": n_res, "rankings_resolved": n_rank_res, "decay_events": drops,
             "postmortems": n_pm, "model_trained_until": lm.trained_on_until, "model_uses_holdout": bool(lm.uses_holdout)}
-    if any(str(e["payload"].get("decision_date", ""))[:10] == day for e in ledger.events("prediction")):
+    done_days = {str(e["payload"].get("decision_date", ""))[:10] for e in ledger.events("prediction")}
+    if done_days and day < max(done_days) and day not in done_days:
+        # The data went back in time (for example a rebuild from fewer files). Predicting an older day now would put
+        # a card in the ledger long after its next open, so it is refused; resolving still runs.
+        log.warning("data ends %s, before the last predicted day %s: nothing new is predicted", day, max(done_days))
+        summary = {**base, "cards": 0, "high": 0, "low": 0, "skipped_for_results": 0, "older_than_ledger": True}
+        if out_dir is not None:
+            _write_paper(out_dir, day, ledger, s)
+        return summary
+    if day in done_days:
         # Each day is predicted once. A rerun (for example a retried cron job) must not
         # add a second set of predictions for the same day to the append-only ledger.
         summary = {**base, "cards": 0, "high": 0, "low": 0, "skipped_for_results": 0, "already_predicted": True}
         if out_dir is not None:
             _write_paper(out_dir, day, ledger, s)
         return summary
+    # a hole in the data within the last 6 sessions bends the decision day's 1- and 5-day features: flag the cards
+    recent = loop.window_gap(pd.DatetimeIndex(sorted(prices["date"].unique()))[-6:])
     cards = loop.predict_day(panel[panel["date"] <= as_of], lm, prices, s, ledger, as_of,
-                             results_calendar=data.get("results_calendar"))
+                             results_calendar=data.get("results_calendar"), extra={"data_gap_recent": recent})
     ranked = None
     if not any(e["payload"].get("decision_date") == day for e in ledger.events("ranking")):
         ranked = loop.rank_day(panel[panel["date"] <= as_of], lm, s, as_of)
