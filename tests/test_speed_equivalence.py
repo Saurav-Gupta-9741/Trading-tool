@@ -449,3 +449,24 @@ def test_universe_only_panel_and_run_match_the_full_panel(market):
     b = engine.run(market, S, max_folds=2)          # builds its own universe-only panel
     pd.testing.assert_frame_equal(a.oos, b.oos, check_exact=True)
     assert len(a.oos) > 0
+
+
+def test_circuit_locks_per_stock_equal_the_wide_table_version(market):
+    from ce.backtest.portfolio import _apply_circuit_locks_wide, apply_circuit_locks
+    p = market["prices"].copy()
+    syms = sorted(p["symbol"].unique())
+    last = p.index[p["symbol"] == syms[8]][-6:]
+    for c in ("open", "high", "low"):                      # locked into the end of the data: exit never fills
+        p.loc[last, c] = p.loc[last, "close"]
+    f = _features(market)
+    lab = label_panel(p, f, 20, 2.0, 1.0, 0.004)
+    sig = lab.dropna(subset=["label"]).sample(3000, random_state=0)
+    stuck = lab[(lab["symbol"] == syms[8]) & lab["label"].notna()].tail(5).copy()
+    stuck["exit_date"] = p.loc[last[2], "date"]           # exit day inside the final lock
+    sig = pd.concat([sig, stuck])
+    for frac in (1e-4, 0.02):
+        want = _apply_circuit_locks_wide(sig.copy().reset_index(drop=True).assign(exit_delay_days=0,
+                                                                                    exit_unfilled=False), p, frac)
+        got = apply_circuit_locks(sig.copy(), p, frac)
+        pd.testing.assert_frame_equal(want, got, check_exact=True)
+        assert (got["exit_delay_days"] > 0).any() and got["exit_unfilled"].any()

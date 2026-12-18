@@ -137,7 +137,7 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
         return empty
     last = min(len(cal) - 1, pos[dec[-1]] + every)
     cal = cal[: last + 1]
-    syms = sorted(set(o["symbol"]) & set(p["symbol"]))
+    syms = sorted(set(o["symbol"].unique()) & set(p["symbol"].unique()))
     col = {sy: j for j, sy in enumerate(syms)}
     p = p[p["symbol"].isin(col) & (p["date"] <= cal[-1])]
     O = p.pivot_table(index="date", columns="symbol", values="open", aggfunc="last").reindex(index=cal, columns=syms)

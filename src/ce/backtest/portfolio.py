@@ -40,6 +40,56 @@ def apply_circuit_locks(sig: pd.DataFrame, prices: pd.DataFrame, frac: float = L
     sig["exit_unfilled"] = False
     if sig.empty:
         return sig
+    if prices.duplicated(["date", "symbol"]).any():
+        return _apply_circuit_locks_wide(sig, prices, frac)
+    # per stock: its own bars, sorted by date (a day the stock has no bar is never locked and never tradable)
+    want = set(sig["symbol"])
+    p = prices[prices["symbol"].isin(want)][["date", "symbol", "open", "high", "low", "close"]].sort_values("date")
+    bars = {}
+    for sym, g in p.groupby("symbol", sort=False):
+        h, l, c = (g[k].to_numpy(float) for k in ("high", "low", "close"))
+        locked = ((h - l) <= frac * np.abs(c)) & ~np.isnan(h) & ~np.isnan(l) & ~np.isnan(c)   # as locked_days
+        dt = pd.DatetimeIndex(g["date"])
+        bars[sym] = (dt, dt.as_unit("ns").asi8, g["open"].to_numpy(float), c, locked)
+
+    def row_of(ns, when):        # position of the stock's bar on that day, -1 if it has none
+        if pd.isna(when):
+            return -1
+        x = pd.Timestamp(when).as_unit("ns").value
+        k = int(np.searchsorted(ns, x))
+        return k if k < len(ns) and ns[k] == x else -1
+
+    keep = np.ones(len(sig), bool)
+    for i, (sym, ed, xd) in enumerate(zip(sig["symbol"], sig["entry_date"], sig["exit_date"])):
+        if sym not in bars:
+            continue
+        d, ns, o, c, locked = bars[sym]
+        k = row_of(ns, ed)
+        if k >= 0 and locked[k]:
+            keep[i] = False
+            continue
+        k = row_of(ns, xd)
+        if k < 0 or not locked[k]:
+            continue
+        has_open = ~np.isnan(o)
+        tradable = has_open & ~locked
+        later = np.flatnonzero(tradable & (d > xd))
+        j = sig.index[i]
+        if len(later):
+            m = later[0]
+            sig.at[j, "exit"] = float(o[m])
+        else:
+            m = np.flatnonzero(~np.isnan(c))[-1]
+            sig.at[j, "exit"] = float(c[m])
+            sig.at[j, "exit_unfilled"] = True
+        nd = d[m]
+        sig.at[j, "exit_delay_days"] = int((has_open & (d > xd) & (d <= nd)).sum())
+        sig.at[j, "exit_date"] = nd
+    return sig[keep]
+
+
+def _apply_circuit_locks_wide(sig: pd.DataFrame, prices: pd.DataFrame, frac: float) -> pd.DataFrame:
+    """``apply_circuit_locks`` on wide date x symbol tables (used when a stock has two bars on one day)."""
     lk = locked_days(prices, frac)
     opens = prices.pivot_table(index="date", columns="symbol", values="open", aggfunc="last")
     cls = prices.pivot_table(index="date", columns="symbol", values="close", aggfunc="last")
@@ -84,8 +134,15 @@ def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), r
     if prices is not None:
         sig = apply_circuit_locks(sig, prices, getattr(s, "lock_range_frac", LOCK_RANGE_FRAC))
     sig = sig.sort_values(["entry_date", "prob"], ascending=[True, False])
-    by_day = {d: g for d, g in sig.groupby("entry_date")}
+    # only the columns the loop reads (row tuples of a wide frame are slow to build)
+    used = ["symbol", "date", "entry_date", "exit_date", "entry", "exit", "atr", "sector", "vix_pct", "label", "prob",
+            "level", "exit_delay_days", "exit_unfilled"]
+    by_day = {d: g for d, g in sig[[c for c in sig.columns if c in used]].groupby("entry_date")}
     dates = closes.index[(closes.index >= signals["date"].min()) & (closes.index <= max(signals["exit_date"].max(), sig["exit_date"].max() if len(sig) else signals["exit_date"].max()))]
+    # closes looked up by position (same values as closes.at[d, k])
+    cv = closes.to_numpy()
+    ri = {d: i for i, d in enumerate(closes.index)}
+    ci = {k: j for j, k in enumerate(closes.columns)}
     cash, pos, trades, curve = s.capital, {}, [], []
     equity = cash   # sizing equity: marked at the previous day's closes (nothing of day d is known at its open)
     for d in dates:
@@ -121,7 +178,8 @@ def simulate(signals: pd.DataFrame, closes: pd.DataFrame, s, levels=("HIGH",), r
             cash += proceeds
             trades.append({**p["row"], "shares": p["shares"], "pnl": proceeds - p["cost_basis"],
                            "ret_trade": proceeds / p["cost_basis"] - 1})
-        mtm = cash + sum(p["shares"] * closes.at[d, k] for k, p in pos.items() if np.isfinite(closes.at[d, k]))
+        row = cv[ri[d]]
+        mtm = cash + sum(p["shares"] * row[ci[k]] for k, p in pos.items() if np.isfinite(row[ci[k]]))
         curve.append({"date": d, "equity": mtm, "open_positions": len(pos)})
         equity = mtm
     eq = pd.DataFrame(curve).set_index("date")
