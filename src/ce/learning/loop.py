@@ -334,12 +334,15 @@ def resolve(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
         ended = False
         if t + s.horizon >= len(g):
             after_last = len(cal) - 1 - int(cal.searchsorted(g["date"].iloc[-1]))
-            if t + 1 >= len(g) or after_last < s.horizon:
+            # same test as the backtest labels (label_panel): ended once the market has traded MORE than a horizon past it
+            if t + 1 >= len(g) or after_last <= s.horizon:
                 continue
             ended = True        # stopped trading: close at its last bar, like the backtest labels
         win = g.iloc[t: t + s.horizon + 1].reset_index(drop=True)
-        atr = pd.Series(np.r_[p["atr"], np.full(len(win) - 1, np.nan)])
-        lab = triple_barrier(win, atr, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip, ended=ended,
+        # with circuit locks an exit on a locked day waits for the next unlocked open, which can lie past the window
+        lwin = g.iloc[t:].reset_index(drop=True) if lock is not None else win
+        atr = pd.Series(np.r_[p["atr"], np.full(len(lwin) - 1, np.nan)])
+        lab = triple_barrier(lwin, atr, s.horizon, s.target_atr, s.stop_atr, s.cost_round_trip, ended=ended,
                              lock_frac=lock).iloc[0]
         if not np.isfinite(lab["label"]):
             continue
