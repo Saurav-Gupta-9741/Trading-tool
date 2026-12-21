@@ -99,3 +99,13 @@ neither turns into a book that beats its basket with confidence. Defaults do not
 as `ce.models.monthly_rank` with `scripts/monthly_rank.py` (no setting was wired in, since it did not pass).
 Largest feature gains in the last fold: 250-day volatility, Amihud illiquidity, beta, residual momentum (India);
 Amihud, beta, 250-day volatility (US): it mostly learns size, liquidity and risk tilts.
+
+## Addendum, 21 Dec 2026, before the run: Brazil as a third, unseen market
+
+The monthly rank model was designed and judged on India and US members only; Brazil (B3, BovDB v1, CC BY-NC 4.0,
+2000-2020, delisted stocks included, 435 names) was loaded afterwards and never used for any choice. One run, same
+code and parameters, no tuning: `scripts/monthly_rank_br.py world_br br reports/compare/mr_br.json`.
+Pass rule for this check: at 0.4% round-trip cost the model's top 10 must beat both the equal-weight basket and plain
+12-1 momentum, with market-neutral t vs the basket above 2 on 20-day blocks. The paired t vs momentum and the rank IC
+are reported. If it fails, the model stays an option. Benchmark is the engine's own equal-weight index (no Ibovespa
+series is loaded); dividends are not in the prices.
