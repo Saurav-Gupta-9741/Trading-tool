@@ -546,6 +546,7 @@ def paper_scoreboard(ledger: Ledger, s: Settings) -> dict:
     out["trades"] = {"resolved": int(len(trades)),
                      "hit_rate": float(trades["label"].mean()) if len(trades) else None,
                      "avg_R": float(trades["r_mult"].mean()) if len(trades) else None,
+                     "avg_ret_net": float(trades["ret_net"].mean()) if len(trades) else None,
                      "open": sum(out["levels"][lv]["open"] for lv in ("HIGH", "LOW"))}
     rk = [e for e in ledger.events("ranking")]
     ro_all = [e["payload"] for e in ledger.events("ranking_outcome")]

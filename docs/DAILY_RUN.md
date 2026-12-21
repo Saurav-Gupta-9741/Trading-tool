@@ -89,7 +89,7 @@ results are not independent.
 | `reports/cards/<market>/ranked_<date>.json` | the day's ranked top 10 |
 | `reports/cards/<market>/paper_<date>.json` | the running paper scoreboard from the ledger (also `ce paper --source <market>`) |
 | `reports/weekly_<market>_<date>.json` | weekly metrics, written on Fridays |
-| `reports/today.html` | the phone page: one tab per market with cards, top 10, paper record, backtest scoreboard |
+| `reports/today.html` | the phone page for non-experts: one tab per market (India, US), the price date (with a warning when stale), today's top 10 as plain cards (Strong / Watch / Skip = HIGH / LOW / NO TRADE), "How it has done" (backtest and paper record, with a plain verdict against the index) and "How to use this". Static HTML, no scripts, works offline; technical numbers sit behind Details toggles |
 
 `data/` and `reports/cards/` are git-ignored and must never be committed. Back up `data/ledger/` and
 `data/models/`: the ledger is the paper-trading record and cannot be recreated.
