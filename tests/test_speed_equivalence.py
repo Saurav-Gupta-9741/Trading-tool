@@ -107,6 +107,10 @@ def _ref_label_panel(prices, feats, horizon, target_atr, stop_atr, cost, lock_fr
         a = fa.reindex(pd.MultiIndex.from_arrays([g["symbol"], g["date"]])).to_numpy()
         ended = bool(len(g)) and g["date"].iloc[-1] < gone_before
         lab = _ref_triple_barrier(g, pd.Series(a), horizon, target_atr, stop_atr, cost, ended, lock_frac)
+        if ended:  # cut-short rows end when the end is known: more than a horizon of market days past the last bar
+            known = tdays[min(tdays.searchsorted(g["date"].iloc[-1]) + horizon + 1, len(tdays) - 1)]
+            tail = (np.arange(len(g)) + horizon >= len(g)) & lab["label_end"].notna().to_numpy()
+            lab.loc[tail, "label_end"] = np.maximum(lab.loc[tail, "label_end"], known)
         lab["symbol"], lab["date"] = sym, g["date"].values
         out.append(lab)
     return pd.concat(out, ignore_index=True)

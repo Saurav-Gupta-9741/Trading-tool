@@ -8,7 +8,8 @@ Rules for daily bars (conservative):
 label = 1 if the upper barrier is hit first, else 0. Net return subtracts the round-trip cost.
 Rows whose full horizon is not yet in the data get NaN (unresolved), never a guess. The exception is a stock that has
 stopped trading (delisted, merged, renamed) while the market went on: its open trades are closed at the last price we
-have, so trades into a collapse such as a delisting still count (no survivorship bias).
+have, so trades into a collapse such as a delisting still count (no survivorship bias). In ``label_panel`` such a cut
+short row's ``label_end`` is the day the end becomes known (more than a full horizon of market days after the last bar).
 Circuit locks (optional, setting ``label_lock_aware``; same lock test as the paper portfolio, see
 ``ce.backtest.portfolio``): a row whose entry day is locked gets no label (NaN); an exit (barrier or time) that falls
 on a locked day is filled at the open of the next unlocked day instead. If the lock outlasts the data the row stays
@@ -182,6 +183,16 @@ def label_panel(prices: pd.DataFrame, feats: pd.DataFrame, horizon: int, target_
     last_t = np.where(ended, grp_end - 1, grp_end - horizon)
     res = _barriers(o, h, l, c, a, grp_end, last_t, horizon, target_atr, stop_atr, cost, ended, lk, nxt)
     out = _frame(res, dates, horizon, grp_start, grp_end, c, o, ended, frac is not None)
+    # An ended stock's tail rows (window cut short by its last bar) are closed at its last close. That outcome is known
+    # only once the market has traded past the bar by more than a full horizon (the ``ended`` test above), not on the
+    # bar itself, so their information end (purge, research mask, "resolved before") is moved to that day.
+    tail = ended & (np.arange(n) + horizon >= grp_end) & out["label_end"].notna().to_numpy()
+    if tail.any():
+        le = out["label_end"].to_numpy().copy()
+        p_last = tdays.searchsorted(dates[grp_end[tail] - 1])
+        known = tdays[np.minimum(p_last + horizon + 1, len(tdays) - 1)].to_numpy().astype(le.dtype)
+        le[tail] = np.maximum(le[tail], known)
+        out["label_end"] = le
     out["symbol"] = p["symbol"].to_numpy()
     out["date"] = dates
     return out
