@@ -27,6 +27,7 @@ Survivorship: the stock universe is whatever the files contain. A dataset built 
 stocks that still trade, so backtests on it are flattered. The ``source`` table says so.
 
 Run: ``python -m ce.data.world FOLDER --source world_us --top 500``
+(Brazil: ``--format bovdb --source world_br``, see ``ce.data.world_bovdb``.)
 """
 from __future__ import annotations
 
@@ -63,6 +64,12 @@ def _cols(path: Path) -> list[str]:
 def read_price_file(path: Path) -> tuple[pd.DataFrame, int]:
     """One stock's CSV -> clean rows (date, symbol, open, high, low, close, volume) and the number of rows dropped."""
     df = pd.read_csv(path, usecols=lambda c: c.strip().lower() in PRICE_FILE_COLS)
+    return clean_price_frame(df, path.stem)
+
+
+def clean_price_frame(df: pd.DataFrame, symbol: str) -> tuple[pd.DataFrame, int]:
+    """Raw Date/Open/High/Low/Close/Volume rows of one stock (any case) -> clean rows and the number dropped."""
+    df = df.copy()
     df.columns = [c.strip().lower() for c in df.columns]
     n0 = len(df)
     df["date"] = pd.to_datetime(df["date"], errors="coerce", utc=True).dt.tz_localize(None).dt.normalize()
@@ -78,7 +85,7 @@ def read_price_file(path: Path) -> tuple[pd.DataFrame, int]:
     df = df[~bad].copy()
     df["high"], df["low"] = hi_need[~bad], lo_need[~bad]
     df = df.drop_duplicates("date", keep="last").sort_values("date")
-    df.insert(1, "symbol", norm_symbol(path.stem))
+    df.insert(1, "symbol", norm_symbol(symbol))
     return df[["date", "symbol", "open", "high", "low", "close", "volume"]].reset_index(drop=True), n0 - len(df)
 
 
@@ -184,17 +191,11 @@ def index_members(rank: pd.DataFrame, top: int) -> pd.DataFrame:
     return m.index.to_frame(index=False, name=["date", "symbol"])
 
 
-def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: int = 500, min_days: int = 2520,
-          rank_days: int = 252, sector_files: list[Path] | None = None, workers: int = 4,
-          region: str = "world_us") -> dict:
-    """Read every price file under ``folder``, keep stocks with at least ``min_days`` rows in [start, end] that ranked
-    in the ``top`` by trailing traded value on some day (``point_in_time_pool``), and build index / macro / sectors /
-    meta."""
+def read_folder(folder: Path, workers: int = 4) -> tuple[list[pd.DataFrame], list[Path], int, int]:
+    """Read every price file under ``folder``: (per-stock frames, symbol lists, files seen, bad rows dropped)."""
     price_files, lists = scan_folder(folder)
-    lists += [Path(p) for p in (sector_files or [])]
     if not price_files:
         raise FileNotFoundError(f"no price CSVs (Date, Open, High, Low, Close, Volume) under {folder}")
-    t0, t1 = pd.Timestamp(start), pd.Timestamp(end) if end else None
     dropped = 0
     frames = []
 
@@ -210,15 +211,43 @@ def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: 
             if df is None:
                 continue
             dropped += nd
-            df = df[(df["date"] >= t0) & ((df["date"] <= t1) if t1 is not None else True)]
-            if len(df) >= min_days:
-                frames.append(df)
-    if not frames:
-        raise RuntimeError(f"no stock in {folder} has {min_days} good rows from {start}")
+            frames.append(df)
+    return frames, lists, len(price_files), dropped
+
+
+def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: int = 500, min_days: int = 2520,
+          rank_days: int = 252, sector_files: list[Path] | None = None, workers: int = 4,
+          region: str = "world_us") -> dict:
+    """Read every price file under ``folder``, keep stocks with at least ``min_days`` rows in [start, end] that ranked
+    in the ``top`` by trailing traded value on some day (``point_in_time_pool``), and build index / macro / sectors /
+    meta."""
+    frames, lists, n_files, dropped = read_folder(folder, workers)
+    lists += [Path(p) for p in (sector_files or [])]
+    note = (f"per-stock daily CSVs (pre-adjusted, yfinance-style) from {Path(folder).name}. SURVIVORSHIP-BIASED: only "
+            f"stocks still listed when the dataset was made.")
+    return build_from_frames(frames, read_sector_lists(lists), start, end, top, min_days, rank_days, region, note,
+                             files=n_files, dropped=dropped, list_names=[p.name for p in lists])
+
+
+def build_from_frames(frames: list[pd.DataFrame], sector_map: pd.DataFrame, start: str = "2010-01-01",
+                      end: str | None = None, top: int = 500, min_days: int = 2520, rank_days: int = 252,
+                      region: str = "world_us", note: str = "", files: int | None = None, dropped: int = 0,
+                      list_names: list[str] | None = None) -> dict:
+    """The shared part of every world loader. ``frames``: one clean frame per stock (date, symbol, open, high, low,
+    close, volume, prices adjusted for splits); ``sector_map``: symbol, sector, country (may be empty); ``note``: what
+    the data is and whether it is survivorship-biased, written into the ``source`` table."""
+    t0, t1 = pd.Timestamp(start), pd.Timestamp(end) if end else None
+    kept = []
+    for df in frames:
+        df = df[(df["date"] >= t0) & ((df["date"] <= t1) if t1 is not None else True)]
+        if len(df) >= min_days:
+            kept.append(df)
+    if not kept:
+        raise RuntimeError(f"no stock has {min_days} good rows from {start}")
     # duplicate symbols (same ticker in two folders): keep the longer history
-    frames.sort(key=len, reverse=True)
+    kept.sort(key=len, reverse=True)
     seen, uniq = set(), []
-    for f in frames:
+    for f in kept:
         s = f["symbol"].iat[0]
         if s not in seen:
             seen.add(s)
@@ -230,10 +259,10 @@ def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: 
     prices["delivery_pct"] = np.nan
     prices = prices.sort_values(["symbol", "date"]).reset_index(drop=True)
 
-    m = read_sector_lists(lists)
+    m = sector_map
     meta = pd.DataFrame({"symbol": sorted(keep)})
     if len(m):
-        meta = meta.merge(m, on="symbol", how="left")
+        meta = meta.merge(m[["symbol", "sector", "country"]], on="symbol", how="left")
         meta["sector"] = meta["sector"].fillna("UNKNOWN")
         meta["country"] = meta["country"].fillna("")
     else:
@@ -250,16 +279,15 @@ def build(folder: Path, start: str = "2010-01-01", end: str | None = None, top: 
     from ce.data.clean import check_prices
 
     rep = check_prices(prices)
-    info = {"region": region, "files": len(price_files), "symbol_lists": [p.name for p in lists],
+    info = {"region": region, "files": files if files is not None else len(frames), "symbol_lists": list_names or [],
             "stocks_with_enough_history": len(uniq), "symbols_kept": int(prices["symbol"].nunique()),
             "rows": int(len(prices)), "bad_rows_dropped": int(dropped),
             "first_date": str(prices["date"].min().date()), "last_date": str(prices["date"].max().date()),
             "stocks_ending_before_last_date": int((prices.groupby("symbol")["date"].max() < prices["date"].max()).sum()),
             "sectors": {k: int(v) for k, v in meta["sector"].value_counts().items()}, "data_checks": rep.issues}
-    source = (f"{region}: per-stock daily CSVs (pre-adjusted, yfinance-style) from {folder.name}, "
-              f"{info['first_date']} to {info['last_date']}, {info['symbols_kept']} stocks that were in the top {top} by "
-              f"trailing traded value on some day. SURVIVORSHIP-BIASED: only stocks still listed when the dataset was made. Index = equal-weight "
-              f"index of the stocks in the trailing top {top} each day; vix = its 20-day realised vol (not a real VIX).")
+    source = (f"{region}: {note} {info['first_date']} to {info['last_date']}, {info['symbols_kept']} stocks that were "
+              f"in the top {top} by trailing traded value on some day. Index = equal-weight index of the stocks in the "
+              f"trailing top {top} each day; vix = its 20-day realised vol (not a real VIX).")
     return {"prices": prices, "corp_actions": pd.DataFrame(columns=["symbol", "ex_date", "ratio", "kind"]),
             "index": index, "macro": macro, "sectors": sectors, "meta": meta,
             "results_calendar": pd.DataFrame(columns=["symbol", "date"]),
@@ -271,16 +299,26 @@ def main(argv=None):
                                  "folder of per-stock daily CSVs and save it under data/clean/<source>")
     ap.add_argument("folder")
     ap.add_argument("--source", default="world_us")
-    ap.add_argument("--start", default="2010-01-01")
+    ap.add_argument("--start", default=None, help="default: 2010-01-01 (csv), 2000-01-01 (bovdb)")
     ap.add_argument("--end", default=None)
-    ap.add_argument("--top", type=int, default=500, help="pool: stocks in the top N by trailing traded value on some day")
-    ap.add_argument("--min-days", type=int, default=2520, help="good rows needed in [start, end] (2520 = ~10 years)")
+    ap.add_argument("--top", type=int, default=None, help="pool: stocks in the top N by trailing traded value on some "
+                    "day (default 500 csv, 150 bovdb)")
+    ap.add_argument("--min-days", type=int, default=None, help="good rows needed in [start, end] (default 2520 = ~10 "
+                    "years for csv, 756 for bovdb so that stocks delisted after 3 years stay in)")
     ap.add_argument("--sectors", nargs="*", default=[], help="extra symbol/sector CSVs")
+    ap.add_argument("--format", default="csv", choices=["csv", "bovdb"],
+                    help="csv: one file per stock (default); bovdb: Brazil BovDB v1 tables (see ce.data.world_bovdb)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     from ce.data import store
 
-    d = build(Path(a.folder), a.start, a.end, a.top, a.min_days, sector_files=a.sectors, region=a.source)
+    kw = {k: v for k, v in (("start", a.start), ("top", a.top), ("min_days", a.min_days)) if v is not None}
+    if a.format == "bovdb":
+        from ce.data import world_bovdb
+
+        d = world_bovdb.build(Path(a.folder), end=a.end, sector_files=a.sectors, region=a.source, **kw)
+    else:
+        d = build(Path(a.folder), end=a.end, sector_files=a.sectors, region=a.source, **kw)
     info = d.pop("_info")
     store.save(d, a.source)
     print(json.dumps(info, indent=1, default=str))
