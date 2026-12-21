@@ -109,3 +109,16 @@ Pass rule for this check: at 0.4% round-trip cost the model's top 10 must beat b
 12-1 momentum, with market-neutral t vs the basket above 2 on 20-day blocks. The paired t vs momentum and the rank IC
 are reported. If it fails, the model stays an option. Benchmark is the engine's own equal-weight index (no Ibovespa
 series is loaded); dividends are not in the prices.
+
+### Brazil result (21 Dec 2026, one run, 2005-01 to 2019-12 out of sample, after costs)
+
+| 0.4% cost | Top 10 a year | Worst fall | Basket a year | vs basket (t) | vs engine index | Turnover |
+|---|---|---|---|---|---|---|
+| Model | 19.8% | -45% | 21.8% | t 0.99 | +12.6% | 44% |
+| 12-1 momentum | 12.1% | -66% | 21.8% | t -0.60 | +5.0% | 19% |
+
+Rank IC: model 0.055 (t 4.0, positive on 67% of dates), momentum 0.041 (t 2.6). Paired model minus momentum: t 1.2.
+**Fails the pre-declared rule**: the top 10 trails the equal-weight basket and its market-neutral t is 0.99, not
+above 2. The ranking skill is clearer in Brazil than anywhere else (IC t 4.0), but a 10-stock book does not turn it
+into returns over the basket. The hedged CAGR prints as NaN in this run (the t is computed), to be checked; the
+basket is flattered by penny-stock jumps noted in the data checks (981 opening gaps above 35%).
