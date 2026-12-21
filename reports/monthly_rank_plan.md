@@ -64,3 +64,38 @@ If it passes, the ranked book uses the monthly model by default; otherwise it st
 setting / `scripts/monthly_rank.py`) and the defaults do not change.
 
 Budget: one queued run per market (India, US), one full test suite run.
+
+## Result (run once per market, 21 Dec 2026; after 0.4% round-trip costs)
+
+Out-of-sample: India 22 Jun 2015 to 31 Oct 2025 (21 folds), US point-in-time S&P 500 members 12 Jan 2015 to 7 Nov 2025
+(22 folds); 100 names a day in both, the same window for all three books. Numbers: `reports/compare/mr_in.json`,
+`reports/compare/mr_us_pit.json`; scripts `scripts/monthly_rank.py`, `scripts/monthly_rank_stats.py`.
+
+| | Rank IC (t) | Top 10 a year | Worst fall | vs basket a year (t) | vs index a year | Turnover per rebalance |
+|---|---|---|---|---|---|---|
+| India: monthly rank model | 0.037 (2.2) | 13.4% | -37% | +1.8% (0.45) | +0.6% | 43% |
+| India: 12-1 momentum, monthly | 0.034 (1.6) | 11.6% | -50% | +1.6% (0.33) | -1.2% | 24% |
+| India: current default book | 0.052 (3.1) | 10.7% | -53% | +0.2% (0.04) | -2.1% | 53% |
+| US PIT: monthly rank model | -0.002 (-0.2) | 13.8% | -42% | +0.3% (0.10) | +5.5% | 46% |
+| US PIT: 12-1 momentum, monthly | -0.002 (-0.1) | 11.3% | -37% | -2.1% (-0.52) | +3.0% | 18% |
+| US PIT: current default book | 0.015 (1.0) | 11.2% | -38% | -2.9% (-0.82) | +2.4% | 58% |
+
+Baskets (equal weight, same names): India 10.5% a year (worst -55%), US members 14.1% (worst -36%). Index: Nifty
+(NIFTYBEES) 12.7% a year; the US index is the repo's own, built from the price files (8.3% over the same window). Rank IC on every 21st
+trading day against the next 21-day return; t across those dates. At 0.3% costs every book gains about 0.3-0.8 points a
+year and no conclusion changes.
+
+Paired 20-day blocks, model minus baseline: India vs momentum t -0.11, vs default t +0.29; US vs momentum t +0.39,
+vs default t +0.76. Pooled market-neutral t (model vs basket, India + US 20-day blocks): **0.79** (bar: above 2).
+Deflated Sharpe (50 trials: 46 earlier ranked-book versions in the compare reports + this round's model and momentum
+books in each market): India 0.17, US 0.08, pooled 0.05 (usual bar 0.95).
+
+Verdict: **does not pass.** Rule 1 holds (the model's vs-basket CAGR is above both baselines' in both markets) but
+rule 2 fails by a wide margin: pooled t 0.79, and the deflated Sharpe says the small edge is well within what luck
+across 50 tried versions would give. In the US its rank IC is zero; its higher return there is mostly being fully
+invested with beta about 1 in a rising market, not stock picking. In India it has the best worst fall (-37% against
+-50% and -53%) and a significant-looking IC (t 2.2), but the default book's own ranking has a higher IC (0.052) and
+neither turns into a book that beats its basket with confidence. Defaults do not change; the model stays available
+as `ce.models.monthly_rank` with `scripts/monthly_rank.py` (no setting was wired in, since it did not pass).
+Largest feature gains in the last fold: 250-day volatility, Amihud illiquidity, beta, residual momentum (India);
+Amihud, beta, 250-day volatility (US): it mostly learns size, liquidity and risk tilts.
