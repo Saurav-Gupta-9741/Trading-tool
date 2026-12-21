@@ -161,10 +161,13 @@ def clean_prices(raw: pd.DataFrame, actions: pd.DataFrame | None = None,
     return df, acts, check_prices(df)
 
 
-def point_in_time_universe(prices: pd.DataFrame, size: int, window: int, min_history: int) -> pd.DataFrame:
+def point_in_time_universe(prices: pd.DataFrame, size: int, window: int, min_history: int,
+                           members: pd.DataFrame | None = None) -> pd.DataFrame:
     """For each date, the top-`size` symbols by trailing mean traded value, using data up to and including that date.
 
     Avoids survivorship bias: a stock that later crashed or was delisted is in the universe while it was liquid.
+    ``members`` (date, symbol snapshots, see ce.data.members): only that day's index members are ranked, so a stock
+    that joined the index later is outside the universe until it joined.
     Returns long frame (date, symbol, in_universe).
     """
     df = prices[["date", "symbol", "traded_value"]].sort_values(["symbol", "date"]).copy()
@@ -173,6 +176,9 @@ def point_in_time_universe(prices: pd.DataFrame, size: int, window: int, min_his
     df["liq"] = b.rolling(df["traded_value"], window).mean().to_numpy()
     df["age"] = b.pos + 1
     df.loc[df["age"] < min_history, "liq"] = np.nan
+    if members is not None:
+        from ce.data.members import member_mask
+        df.loc[~member_mask(df, members), "liq"] = np.nan
     df["rank"] = df.groupby("date")["liq"].rank(ascending=False, method="first")
     df["in_universe"] = df["rank"] <= size
     return df[["date", "symbol", "in_universe"]]

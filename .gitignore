@@ -12,3 +12,4 @@ __pycache__/
 reports/dashboard/*.csv
 logs/
 exports/
+logs/

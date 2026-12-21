@@ -106,7 +106,8 @@ Walk-forward on the rebuilt data, after costs:
 
 India: the top 10 matches the basket (+0.2% a year, t 0.04) and trails the Nifty, so there is no edge. US: +15.1% a
 year over the basket (t 1.9), but the US files hold only stocks still listed today, and momentum among survivors is
-flattered by that bias, so this is not trusted until it is re-tested on point-in-time index members. The success gate
+flattered by that bias. Re-tested on point-in-time index members it is gone (-2.9% a year vs the basket, see "US
+survivorship check" below). The success gate
 fails in both markets. The locked last 12 months are untouched.
 
 **Dividends (checked 18 Dec 2026).** India stock prices come straight from the bhavcopy, adjusted for splits, bonuses
@@ -117,6 +118,53 @@ year" for India is close to a total return while the top 10 and the basket are p
 stock books are understated by roughly their dividend yield (about 1% a year). Top 10 against basket is like for like
 (both price only). US files are pre-adjusted (dividends included) and the US index is built from them, so all US
 comparisons are like for like.
+
+## US survivorship check (18 Dec 2026)
+
+The US files hold only stocks still listed today, and the US top 10 (model score blended with 12-1 momentum) beat its
+basket by +15.1% a year (t 1.9). Is that skill or survivorship? Plan: `reports/us_survivor_plan.md`; numbers:
+`reports/us_placebo.json`, `reports/us_placebo_pit.json`, `reports/compare/us2_pit.json`; script
+`scripts/us_placebo.py`.
+
+**1. Placebos on the same out-of-sample rows** (r6_us, no retraining; top 10 vs the equal-weight basket of the same
+rows, hedged, after costs; t on 20-day blocks):
+
+| Ranking | All 2015-25 | 2015-18 | 2019-21 | 2022-25 | Listed by 2012 | Only that day's S&P 500 members |
+|---|---|---|---|---|---|---|
+| Model + momentum (default) | +15.1% (t 1.9) | +4.1% | +55.5% (t 2.0) | +6.6% | +13.1% | -0.9% (t -0.3) |
+| Model alone | +3.4% (t 0.6) | +1.5% | +7.1% | +5.8% | +14.3% | +5.1% (t 1.4) |
+| 12-1 momentum alone | +3.2% (t 0.5) | +2.6% | +4.9% | +1.1% | +7.8% | -1.7% |
+| Highest volatility (placebo) | +13.8% (t 1.4) | +3.5% | +59.4% | -1.6% | +12.4% | -1.0% |
+| Default without GME, MSTR, AMC | +3.9% (t 0.9) | +4.2% | +12.8% | +3.5% | +4.0% | -0.8% |
+| Random, fixed per stock (50 seeds) | -1.3% (95th pct +4.4%) | -0.8% | -5.4% | -0.6% | -1.7% | +0.2% |
+| Random, redrawn monthly (50 seeds) | -5.5% (cost drag) | -3.8% | -8.1% | -4.5% | -4.5% | -4.2% |
+
+Almost all of the default's edge is one period (2019-21) and three names: GME, MSTR and AMC made over half of its
+profit, and without them it is +3.9% (t 0.9). Simply buying the most volatile names earns almost as much. None of
+the three was an S&P 500 member then (GME left in 2016); keeping only that day's members removes the edge.
+
+**2. Point-in-time data.** Found: daily S&P 500 membership 1996-2026 with the ticker used at the time, from
+github.com/louissll/sp500-historical-constituents (CC BY-SA 4.0; built on github.com/fja05680/sp500, MIT, and
+Wikipedia), and its ticker-change list (FB to META etc.). Not found: a free, licensed US price file that includes
+delisted stocks (github.com/Johnbrick123/sp500-data claims one but states no licence and includes CRSP-derived
+prices, so it is not used). The data is not committed; download it yourself for personal research. Our US price file
+holds only 17% (2015) to 29% (2025) of each day's members; of 725 names that were members in 2015-25, 559 are
+missing (220 of them have since left the index: bought out, shrunk or bust). So membership fixes the "joined the
+index after it rallied" part of the bias, not the missing-losers part.
+
+New settings: `universe_members_file` (and `universe_members_changes` for renames) rank only that day's members
+(as of the last list dated on or before the day; off by default).
+
+**3. Re-run with point-in-time members** (us2_pit, retrained walk-forward, 2015 to Nov 2025, after costs): HIGH
+signals 4,506, hit 36.8% (32.9-40.8), -0.03R, odds error 3.4 pts; top 10 **11.2% a year** (worst -38%) against
+**14.7%** for the members basket: **-2.9% a year vs the basket (t -0.8)**. No ranking beats the basket on these rows
+(model alone +2.2%, t 0.6; momentum -2.4%; random fixed-per-stock 95th pct +6.1%), in any sub-period.
+
+**Verdict:** the +15% US edge is survivorship and concentration, not skill. It comes from small and mid caps that
+were not index members and are in the file because they later boomed (GME, AMC, MSTR in 2020-21). On point-in-time
+index members the model and the blend both trail their basket, and these members are still survivors (the losers
+are missing), so the true result is likely worse. The US basket's own 15-17% a year is flattered too. Treat the US
+as "no edge shown", same as India.
 
 ## Data fix (17 Dec 2026): splits and bonuses left in the India prices
 
@@ -452,4 +500,5 @@ LightGBM MIT · scikit-learn BSD-3 · MAPIE BSD-3 · faiss MIT · DuckDB MIT · 
 Plotly MIT · yfinance Apache-2.0 · Chronos Apache-2.0 · anthropic SDK Apache-2.0 · nselib (licence not listed on
 PyPI; check before any non-personal use) · Kronos (check the repo's licence before use). Data from NSE and Yahoo is for
 personal research only. The US results dates (PyPI `stocks-earnings-dates`, read as data, not imported)
-state no licence: personal research only.
+state no licence: personal research only. Point-in-time S&P 500 members (optional, not shipped):
+louissll/sp500-historical-constituents CC BY-SA 4.0, built on fja05680/sp500 MIT and Wikipedia.

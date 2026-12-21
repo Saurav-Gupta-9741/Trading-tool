@@ -36,6 +36,8 @@ class Settings:
     universe_size: int = 100            # point-in-time top-N by traded value
     liquidity_window: int = 60          # trading days of traded value for ranking
     min_history: int = 260              # days of history before a stock can be traded
+    universe_members_file: str = ""     # point-in-time index membership CSV (date,tickers or date,symbol): rank only that day's members ("" = off)
+    universe_members_changes: str = ""  # optional ticker-change CSV mapping old member tickers to today's symbols (see ce.data.members)
 
     # --- label (triple barrier)
     horizon: int = 20                   # trading days
