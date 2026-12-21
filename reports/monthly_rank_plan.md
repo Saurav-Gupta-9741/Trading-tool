@@ -134,3 +134,21 @@ basket is flattered by penny-stock jumps noted in the data checks (981 opening g
    rebalance and buffer, on the saved out-of-sample rows (no retraining) for India, US members and Brazil. Same rule:
    at 0.4% cost beat the basket and 12-1 momentum (same book size) in all three markets, pooled market-neutral t above
    2; deflated Sharpe reported with the trial count raised to 52.
+
+### Addendum 2 results (21 Dec 2026, after costs at 0.4%, holdout untouched)
+
+Brazil re-run on the fixed data (2005-01 to 2019-12): the basket falls from 21.8% to 13.3% a year (the +163% bad day
+is gone). Model top 10 15.2% (worst -46%), vs basket t 0.15; 12-1 momentum 12.8% (worst -66%), t -0.23. Rank IC still
+0.055 (t 4.1). Paired model minus momentum t 0.02. **Fails** (t well below 2).
+
+Wider books (a year, worst fall, market-neutral t vs basket):
+
+| | Model top 10 | Model top 20 | Model top 30 | Momentum top 30 | Basket |
+|---|---|---|---|---|---|
+| India | 13.4%, -37%, t 0.45 | 11.6%, -35%, t 0.11 | 11.3%, -43%, t 0.01 | 13.6%, -51%, t 1.00 | 10.5% |
+| US members | 13.8%, -42%, t 0.10 | 13.5%, -40%, t -0.09 | 13.2%, -39%, t -0.37 | 13.3%, -36%, t -0.26 | 14.1% |
+| Brazil | 15.2%, -46%, t 0.15 | 15.8%, -44%, t 0.39 | 16.0%, -48%, t 0.59 | 13.9%, -60%, t 0.11 | 13.3% |
+
+**Fails**: wider books help in Brazil only, hurt in India and do nothing in the US; no market-neutral t near 2.
+Trials so far: about 52. Conclusion: on free daily prices alone, no ranking we have tried beats its basket by more
+than luck in all markets. The rank IC is real but small (0.04 to 0.055), and 0.4% costs plus monthly turnover take it.
