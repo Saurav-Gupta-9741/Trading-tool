@@ -121,7 +121,7 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
                     every: int | None = None, buffer: float | None = None, cost: float | None = None,
                     index: pd.Series | pd.DataFrame | None = None, regime: bool | str | None = None,
                     weight: str | None = None, sector_cap: int | None = None, blend: str | None = None,
-                    min_coverage: float | None = None) -> tuple[pd.Series, pd.DataFrame, dict]:
+                    min_coverage: float | None = None, keep_basket: bool = False) -> tuple[pd.Series, pd.DataFrame, dict]:
     """Top-n by ``score``, rebalanced every ``every`` trading days with a hold buffer. Returns (daily equity starting
     at s.capital, trades, stats). ``index``: optional benchmark closes (Series by date, or frame with date/close).
     ``regime`` (setting ``rank_regime``): at a rebalance where the oos rows say the index closed below its 200-day
@@ -136,7 +136,8 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     names per known sector. ``min_coverage`` (setting ``rank_min_coverage``): a date counts as a decision date only if at
     least this share of the typical number of scored names (median over the dates up to it) has a score, so the end of
     the research window (only stocks
-    that stopped trading are left) is not traded. All of these use only values known at the decision close."""
+    that stopped trading are left) is not traded. All of these use only values known at the decision close.
+    ``keep_basket``: also return the equal-weight basket's daily equity curve as ``stats["universe_curve"]``."""
     n = int(n if n is not None else getattr(s, "rank_n", 10))
     every = int(every if every is not None else getattr(s, "rank_every", 20))
     buffer = float(buffer if buffer is not None else getattr(s, "rank_buffer", 2.0))
@@ -295,6 +296,8 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     st["universe_eq"] = {**u, "avg_turnover": float(np.mean(uturns[1:])) if len(uturns) > 1 else None}
     st["excess_cagr_vs_universe"] = (st["cagr"] - u["cagr"]) if st["cagr"] is not None and u["cagr"] is not None else None
     st["hedged_universe"] = hedged(eq, ueq, fixed_beta=1.0)
+    if keep_basket:
+        st["universe_curve"] = ueq
     st["index"], st["excess_cagr_vs_index"], st["hedged_index"] = None, None, None
     if index is not None:
         ix = index.set_index("date")["close"] if isinstance(index, pd.DataFrame) else index

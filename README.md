@@ -111,6 +111,29 @@ flattered by that bias. Re-tested on point-in-time index members it is gone (-2.
 survivorship check" below). The success gate
 fails in both markets. The locked last 12 months are untouched.
 
+## Monthly cross-sectional rank model (21 Dec 2026): tried, does not pass, stays an option
+
+A review found the 20-day up/down classifier mostly learns noise and suggested ranking stocks against each other over
+the next month instead, judged market-neutral. Pre-declared in `reports/monthly_rank_plan.md` (target: next 21-day
+open-to-open return ranked within the day's 100 names; factors + technicals ranked within the day; small LightGBM
+regressor; purge + 21-day embargo; monthly top 10 with a buffer). Pass rule: beat both the current default book and
+plain 12-1 momentum on the vs-basket return in India AND US point-in-time members, with pooled market-neutral t above 2.
+
+After 0.4% round-trip costs, same window for all books:
+
+| | Rank IC (t) | Top 10 a year (worst fall) | vs basket (t) | Turnover |
+|---|---|---|---|---|
+| India: monthly rank model | 0.037 (2.2) | 13.4% (-37%) | +1.8% (0.45) | 43% |
+| India: 12-1 momentum | 0.034 (1.6) | 11.6% (-50%) | +1.6% (0.33) | 24% |
+| India: current default | 0.052 (3.1) | 10.7% (-53%) | +0.2% (0.04) | 53% |
+| US members: monthly rank model | -0.002 (-0.2) | 13.8% (-42%) | +0.3% (0.10) | 46% |
+| US members: 12-1 momentum | -0.002 (-0.1) | 11.3% (-37%) | -2.1% (-0.52) | 18% |
+| US members: current default | 0.015 (1.0) | 11.2% (-38%) | -2.9% (-0.82) | 58% |
+
+It is ahead of both baselines in both markets, but the pooled market-neutral t is 0.79 (needed 2) and the deflated
+Sharpe is 0.17 (India) / 0.08 (US) after 50 tried versions, so the edge is not distinguishable from luck. Defaults do
+not change. Code: `ce.models.monthly_rank`, `scripts/monthly_rank.py`, `scripts/monthly_rank_stats.py`.
+
 ## Improvement loop, round 2: two leads re-tested (18 Dec 2026)
 
 Two leads left open by round 1 were pre-declared (reports/leads_plan.md) and run once per market on the clean data,
