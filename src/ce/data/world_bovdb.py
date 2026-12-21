@@ -55,6 +55,37 @@ def read_tickers(folder: Path) -> pd.DataFrame:
     return t[["id_ticker", "symbol", "isin"]].drop_duplicates("symbol").reset_index(drop=True)
 
 
+def fix_level_shifts(df: pd.DataFrame, min_ratio: float = 5.0, window: int = 10) -> tuple[pd.DataFrame, int]:
+    """Back-adjust price-level jumps that the file's factor missed (reverse splits and unit changes, e.g. ELPL4 on
+    21 Dec 2010: x302 overnight). A jump counts only when the open is at least ``min_ratio`` times (or at most
+    1/``min_ratio`` of) the previous close AND the level stays shifted: the median close of the next ``window`` days
+    over the median of the previous ``window`` days is also beyond ``min_ratio``. A genuine one-day spike that reverts
+    is left alone (and flagged later by the gap checks).
+    Earlier prices are multiplied by the jump ratio, volume divided, so returns across the jump are about zero.
+    Uses the whole file, as any split adjustment does: it changes the price scale only, not what was knowable."""
+    df = df.sort_values("date").reset_index(drop=True)
+    n = 0
+    c = df["close"].to_numpy(float)
+    o = df["open"].to_numpy(float)
+    for i in range(1, len(df)):
+        r = o[i] / c[i - 1]
+        if min_ratio > r > 1 / min_ratio:
+            continue
+        nxt = c[i: i + window]
+        prv = c[max(0, i - window): i]
+        if len(nxt) < 3 or len(prv) < 3:
+            continue
+        lv = np.median(nxt) / np.median(prv)
+        if min_ratio > lv > 1 / min_ratio:
+            continue
+        for col in ("open", "high", "low", "close"):
+            df.loc[: i - 1, col] = df.loc[: i - 1, col] * r
+        df.loc[: i - 1, "volume"] = df.loc[: i - 1, "volume"] / r
+        c = df["close"].to_numpy(float)
+        n += 1
+    return df, n
+
+
 def read_frames(folder: Path) -> tuple[list[pd.DataFrame], int, pd.DataFrame]:
     """(one clean frame per share line, rows dropped by the cleaning, the ticker table)."""
     tick = read_tickers(folder)
@@ -72,6 +103,7 @@ def read_frames(folder: Path) -> tuple[list[pd.DataFrame], int, pd.DataFrame]:
     for sym, g in out.groupby("symbol", sort=True):
         df, nd = world.clean_price_frame(g.drop(columns="symbol"), sym)
         dropped += nd
+        df, _ = fix_level_shifts(df)
         if len(df):
             frames.append(df)
     return frames, dropped, tick

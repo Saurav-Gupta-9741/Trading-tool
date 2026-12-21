@@ -85,3 +85,21 @@ def test_cli_saves_under_source(folder, monkeypatch):
     world.main([str(folder), "--format", "bovdb", "--source", "world_br", "--start", "2010-01-01", "--top", "4",
                 "--min-days", "60"])
     assert saved["source"] == "world_br" and len(saved["data"]["prices"])
+
+
+def test_fix_level_shifts_back_adjusts_a_persistent_reverse_split_and_leaves_a_spike():
+    import numpy as np
+    import pandas as pd
+    from ce.data.world_bovdb import fix_level_shifts
+    d = pd.date_range("2010-01-01", periods=40, freq="B")
+    close = np.r_[np.full(20, 0.06), np.full(20, 18.0)]             # x300 reverse split on day 20, factor missed
+    df = pd.DataFrame({"date": d, "symbol": "X", "open": close, "high": close, "low": close, "close": close,
+                       "volume": np.full(40, 1000.0)})
+    out, n = fix_level_shifts(df)
+    assert n == 1
+    r = out["close"].pct_change().abs().max()
+    assert r < 1e-9 and out["volume"].iloc[0] == 1000.0 / 300
+    spike = np.full(40, 10.0); spike[20] = 100.0                   # one-day bad tick that reverts: not a level shift
+    df2 = df.assign(open=spike, high=spike, low=spike, close=spike)
+    out2, n2 = fix_level_shifts(df2)
+    assert n2 == 0 and out2["close"].iloc[0] == 10.0

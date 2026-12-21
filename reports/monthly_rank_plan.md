@@ -122,3 +122,15 @@ Rank IC: model 0.055 (t 4.0, positive on 67% of dates), momentum 0.041 (t 2.6). 
 above 2. The ranking skill is clearer in Brazil than anywhere else (IC t 4.0), but a 10-stock book does not turn it
 into returns over the basket. The hedged CAGR prints as NaN in this run (the t is computed), to be checked; the
 basket is flattered by penny-stock jumps noted in the data checks (981 opening gaps above 35%).
+
+## Addendum 2, 21 Dec 2026, before the runs: Brazil data fix and wider books
+
+1. **Data fix.** The Brazil file's factor missed reverse splits and unit changes (25 one-day jumps above x4, e.g. ELPL4
+   x302 on 21 Dec 2010), which put a +163% day into the basket. `fix_level_shifts` (world_bovdb.py) back-adjusts a
+   jump of at least x5 whose level persists over the next 10 days; one-day spikes that revert are left alone. After
+   it, 2 jumps above x4 remain (CTNM3, ENMA3B). The Brazil check is re-run once on the fixed data, same code.
+2. **Wider books.** Rank IC is positive in all three markets while the top 10 does not beat its basket, so the
+   ranking may be wasted on 10 names. Two variants only, declared now: top 20 and top 30 (of about 100), same monthly
+   rebalance and buffer, on the saved out-of-sample rows (no retraining) for India, US members and Brazil. Same rule:
+   at 0.4% cost beat the basket and 12-1 momentum (same book size) in all three markets, pooled market-neutral t above
+   2; deflated Sharpe reported with the trial count raised to 52.
