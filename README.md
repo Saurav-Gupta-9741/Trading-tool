@@ -110,6 +110,24 @@ flattered by that bias. Re-tested on point-in-time index members it is gone (-2.
 survivorship check" below). The success gate
 fails in both markets. The locked last 12 months are untouched.
 
+## Improvement loop, round 2: two leads re-tested (18 Dec 2026)
+
+Two leads left open by round 1 were pre-declared (reports/leads_plan.md) and run once per market on the clean data,
+after costs. Neither beats the baseline in both markets, so the defaults stay.
+
+| | AUC | HIGH hit rate | Average per HIGH | Odds error | Top-10 a year (worst fall) | vs basket (t) |
+|---|---|---|---|---|---|---|
+| India baseline | 0.526 | 36.1% | -0.09R | 3.3 pts | 10.7% (-53%) | +0.2% (0.04) |
+| India: rank target, 60 days, re-rank every 20 | 0.513 | 31.5%* | -0.23R | 4.7 pts | 8.9% (-46%) | -1.7% (-0.43) |
+| India: 5 LightGBM seeds, no per-seed calibration | 0.527 | 37.5% | -0.04R | 3.0 pts | 11.6% (-53%) | +1.1% (0.22) |
+| US baseline | 0.507 | 37.5% | -0.02R | 4.4 pts | 33.5% (-40%) | +16.4% (1.92) |
+| US: rank target, 60 days, re-rank every 20 | 0.509 | 34.3%* | -0.20R | 3.2 pts | 13.8% (-39%) | -3.7% (-0.89) |
+| US: 5 LightGBM seeds, no per-seed calibration | 0.507 | 36.6% | -0.06R | 5.1 pts | 30.7% (-44%) | +13.6% (1.67) |
+
+*60-day time limit, so not like-for-like. With the momentum blend off the 60-day rank model's top 10 is 7.4% (India)
+and 17.2% (US) a year, still below the basket. The 5-seed ensemble without per-seed calibration wins back the AUC that
+calibrated ensembles lost (confirming that diagnosis) but only matches the single model, at about five times the cost.
+
 **Dividends (checked 18 Dec 2026).** India stock prices come straight from the bhavcopy, adjusted for splits, bonuses
 and rights only: dividends are left out, so each ex-date shows as a small loss for the stocks, the top 10 and the
 basket. The benchmark, NIFTYBEES, is an ETF whose price keeps the dividends it receives (it ran about 1% a year
