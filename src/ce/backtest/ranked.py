@@ -101,6 +101,22 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
     return (pd.Series(eq, index=pd.DatetimeIndex(dates), name="equity"), pd.DataFrame(trades), turns, replaced)
 
 
+def parse_blend(spec: str) -> list[tuple[str, int, float]]:
+    """"mom_12_1,-vol_250*0.5" -> [("mom_12_1", 1, 1.0), ("vol_250", -1, 0.5)]. Zero weights are dropped."""
+    out = []
+    for tok in str(spec or "").split(","):
+        tok = tok.strip()
+        if not tok:
+            continue
+        sign = -1 if tok.startswith("-") else 1
+        tok = tok.lstrip("+-").strip()
+        name, _, w = tok.partition("*")
+        w = float(w) if w.strip() else 1.0
+        if name.strip() and w > 0:
+            out.append((name.strip(), sign, w))
+    return out
+
+
 def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fwd_mid", n: int | None = None,
                     every: int | None = None, buffer: float | None = None, cost: float | None = None,
                     index: pd.Series | pd.DataFrame | None = None, regime: bool | str | None = None,
@@ -111,8 +127,11 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
     ``regime`` (setting ``rank_regime``): at a rebalance where the oos rows say the index closed below its 200-day
     average (column idx_above_ma200, known at that close), hold cash instead of stocks until the next rebalance;
     ``regime="learned"`` does so only when, in windows already finished, the equal-weight basket lost money after such
-    dates. ``blend`` (setting ``rank_blend``, a column such as ``mom_12_1``): rank by the average of the date's
-    percentile ranks of ``score`` and that column instead of by ``score`` alone; "" or a missing column turns it off.
+    dates. ``blend`` (setting ``rank_blend``): comma-separated columns, each optionally prefixed by "-" (lower is
+    better) and suffixed by "*weight", e.g. ``"mom_12_1,-vol_250"``; rank by the weighted average of the date's
+    percentile ranks of ``score`` (weight 1) and those columns instead of by ``score`` alone. A price factor from
+    ``ce.features.factors`` that the rows lack is computed from ``prices`` (and ``index``); other missing columns are
+    dropped; "" turns it off.
     ``weight="inv_vol"`` weights holdings by 1 / vol_20 instead of equally; ``sector_cap`` > 0 holds at most that many
     names per known sector. ``min_coverage`` (setting ``rank_min_coverage``): a date counts as a decision date only if at
     least this share of the typical number of scored names (median over the dates up to it) has a score, so the end of
@@ -136,10 +155,22 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
         rg = oos.assign(date=pd.to_datetime(oos["date"])).groupby("date")["idx_above_ma200"].first()
         risk_off = set(rg.index[rg.fillna(1).astype(float) < 0.5])
     blend = str(blend if blend is not None else getattr(s, "rank_blend", "") or "")
-    if blend and blend in oos and score in oos and blend != score:
+    terms = [t for t in parse_blend(blend) if t[0] != score]
+    if terms:
+        from ce.features.factors import FACTOR_COLS, add_price_factors
+        need = [c for c, _, _ in terms if c not in oos and c in FACTOR_COLS]
+        if need:  # price factors are computed from the prices known at each row's close
+            oos = add_price_factors(oos, prices, index, cols=need)
+        terms = [t for t in terms if t[0] in oos]
+    if terms and score in oos:
         g = oos.assign(_d=pd.to_datetime(oos["date"])).groupby("_d")
-        oos = oos.assign(_blend=((g[score].rank(pct=True) + g[blend].rank(pct=True)) / 2).to_numpy())
-        oos.loc[oos[score].isna() | oos[blend].isna(), "_blend"] = np.nan
+        acc = g[score].rank(pct=True).to_numpy(float)
+        tot = 1.0
+        for c, sign, w in terms:
+            acc = acc + w * g[c].rank(pct=True, ascending=sign > 0).to_numpy(float)
+            tot += w
+        oos = oos.assign(_blend=acc / tot)  # NaN wherever the score or any blended column is missing
+        blend = ",".join(f"{'-' if sg < 0 else ''}{c}" + (f"*{w:g}" if w != 1 else "") for c, sg, w in terms)
         score_name, score = score, "_blend"
     else:
         blend, score_name = "", score
