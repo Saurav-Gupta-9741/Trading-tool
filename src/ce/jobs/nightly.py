@@ -189,7 +189,9 @@ def _rank_test(rep: dict | None) -> dict | None:
     blend = (rep.get("settings") or {}).get("rank_blend") or ""
     return {"start": rp.get("start"), "end": rp.get("end"), "cagr": rp.get("cagr"), "max_dd": rp.get("max_dd"),
             "basket_cagr": (rp.get("universe_eq") or {}).get("cagr"), "t": (rp.get("hedged_universe") or {}).get("t"),
-            "same_rule": bool(blend), "blend": blend}
+            "same_rule": bool(blend), "blend": blend,
+            "index_cagr": (rp.get("index") or {}).get("cagr"), "index_max_dd": (rp.get("index") or {}).get("max_dd"),
+            "alpha_per_year": rp.get("alpha_per_year"), "alpha_t": rp.get("alpha_t"), "trades": rp.get("trades")}
 
 
 def page_sources(s: Settings) -> list[str]:

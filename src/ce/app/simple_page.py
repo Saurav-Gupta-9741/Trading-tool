@@ -1,15 +1,17 @@
-"""One self-contained, phone-friendly HTML page: today's signal cards, the ranked top 10, the live paper-trade record
-and an honest backtest scoreboard, with one tab per market (India, US).
+"""One self-contained, phone-friendly HTML page for a non-expert: per market (one tab each, India and US) the
+date of the prices used, today's top 10 picks as plain cards (Strong / Watch / Skip), an honest "How it has done"
+scoreboard from the backtest and the paper ledger, and a short "How to use this" box. Technical numbers sit behind
+"Details" toggles.
 
 `ce page` writes reports/today.html from the latest nightly cards and the latest backtest reports. The nightly job
-calls it too, so the page is rebuilt every trading day. No server and no outside data at view time.
+calls it too, so the page is rebuilt every trading day. Static HTML: no scripts, no outside fonts, works offline.
 
 Research only. Not investment advice.
 """
 from __future__ import annotations
 
 import html
-import json
+import re
 from pathlib import Path
 
 import numpy as np
@@ -77,11 +79,368 @@ def page(markets: list[dict], built: str | None = None) -> dict:
     return {"markets": markets, "disclaimer": DISCLAIMER, "built": built or str(_dt.date.today())}
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# Plain words for the main view. The page is built here in Python as static HTML (no scripts, no outside fonts), so it
+# works offline, on any phone, and can be checked by tests. Anything technical goes inside a <details> toggle.
+
+NOTICE = "Research only, not investment advice. Paper trading only."
+LABELS = {"HIGH": "Strong", "LOW": "Watch", "NO TRADE": "Skip"}
+LABEL_MEANING = {"Strong": "The best odds today and most checks agree. Still a bet: many of these lose.",
+                 "Watch": "Odds only just above break-even. Most people would wait.",
+                 "Skip": "Odds too low. No trade."}
+BANNED = re.compile(r"guarantee|sure[\s-]*shot|buy\s+now|risk[\s-]*free|can'?t\s+lose", re.I)
+JARGON = re.compile(r"\bATR\b|R-multiple|\bAUC\b|\bECE\b|\bCAGR\b|[+\-−]?\d+(?:\.\d+)?R\b|\bt\s*=")
+STALE_DAYS = 4          # calendar days between the price date and the page date before the page warns
+TOP_N = 10
+
+
+def plain_label(level: str | None) -> str:
+    """HIGH / LOW / NO TRADE as the page says them: Strong / Watch / Skip (anything unknown is Skip)."""
+    return LABELS.get(str(level or "").upper().replace("_", " ").strip(), "Skip")
+
+
+def odds_text(p) -> str:
+    p = _num(p)
+    return "odds not known" if p is None else f"about {int(round(min(max(p, 0.0), 1.0) * 100))} in 100"
+
+
+def plain_reason(why) -> str:
+    """The engine's own one-line reason, kept only if it is free of banned words and jargon."""
+    w = " ".join(str(why or "").split())
+    if not w or BANNED.search(w):
+        return "No reason given."
+    return "The reasons use technical terms; open Details." if JARGON.search(w) else w
+
+
+def _date(s):
+    try:
+        return pd.Timestamp(str(s)[:10])
+    except (ValueError, TypeError):
+        return None
+
+
+def _day(s) -> str:
+    d = _date(s) if s else None
+    return f"{d:%a} {d.day} {d:%b %Y}" if d is not None else "an unknown date"
+
+
+def stale_days(as_of, built) -> int | None:
+    a, b = (_date(as_of) if as_of else None), (_date(built) if built else None)
+    return None if a is None or b is None else int((b - a).days)
+
+
+def _group(n: int, indian: bool) -> str:
+    s = str(n)
+    if not indian or len(s) <= 3:
+        return f"{n:,}"
+    head, parts = s[:-3], []
+    while len(head) > 2:
+        parts.insert(0, head[-2:])
+        head = head[:-2]
+    return ",".join(([head] if head else []) + parts) + "," + s[-3:]
+
+
+def _money(x, cur: str = "", locale: str = "en-US") -> str:
+    v = _num(x)
+    if v is None:
+        return "n/a"
+    w, f = f"{abs(v):.2f}".split(".")
+    return ("−" if v < 0 else "") + f"{cur}{_group(int(w), locale == 'en-IN')}.{f}"
+
+
+def _pct(x, d: int = 0, sign: bool = False) -> str:
+    v = _num(x)
+    if v is None:
+        return "n/a"
+    s = f"{abs(v) * 100:.{d}f}%"
+    return ("−" if v < 0 and s.strip("0.%") else ("+" if sign and v > 0 else "")) + s
+
+
+def _e(x) -> str:
+    return html.escape(str(x if x is not None else ""))
+
+
+def verdict(m: dict) -> tuple[str, bool]:
+    """One honest plain sentence on whether the market's tests beat simply holding the index, and whether that counts
+    as an edge (True only when both the daily picks and the top 10 list beat the index, by more than luck usually
+    gives)."""
+    S, R = m.get("score") or {}, m.get("rank_test") or {}
+    pf, bench = S.get("pf") or {}, m.get("bench") or "index"
+    pc, pb, rc, rb = (_num(pf.get("cagr")), _num(pf.get("bench_cagr")), _num(R.get("cagr")), _num(R.get("index_cagr")))
+    if pc is None and rc is None:
+        return ("There is no test on past prices for this market yet, so there is no evidence that it works.", False)
+    picks = pc is not None and pb is not None and pc > pb
+    lst = rc is not None and rb is not None and rc > rb
+    t = _num(R.get("alpha_t"))
+    luck = t is None or abs(t) < 2
+    if not picks and not lst:
+        return (f"So far this has not beaten simply holding the {bench}. Use it to learn, not to make money.", False)
+    if lst and not picks:
+        harder = (_num(R.get("max_dd")) or 0) < (_num(R.get("index_max_dd")) or 0)
+        tail = ("but the gap is small enough to be luck" if luck else "but past results do not promise future ones")
+        tail += ", and it fell harder at its worst." if harder else "."
+        return (f"The daily picks have not beaten simply holding the {bench}. The top 10 list did better on past "
+                f"prices ({_pct(rc, 1)} a year against {_pct(rb, 1)}), {tail}"), False
+    if picks and not lst:
+        return (f"On past prices the daily picks did better than simply holding the {bench} ({_pct(pc, 1)} a year "
+                f"against {_pct(pb, 1)}), but the top 10 list did not. Past results do not promise future ones."), False
+    return (f"On past prices both the picks and the top 10 list did better than simply holding the {bench}. Past "
+            "results do not promise future ones, and the live paper record is still short."), not luck
+
+
+def _tile(value: str, label: str, bad: bool = False) -> str:
+    return f'<div class="tile{" bad" if bad else ""}"><b>{_e(value)}</b><span>{_e(label)}</span></div>'
+
+
+def _pick(i: int, c: dict, m: dict) -> str:
+    cur, loc = m.get("currency") or "", m.get("locale") or "en-US"
+    money = lambda x: _money(x, cur, loc)
+    lab = plain_label(c.get("level"))
+    ez = c.get("entry_zone") or []
+    zone = f"{money(ez[0])} to {money(ez[1])}" if len(ez) == 2 else "n/a"
+    mid = (_num(ez[0]) + _num(ez[1])) / 2 if len(ez) == 2 and _num(ez[0]) and _num(ez[1]) else None
+    dist = lambda v: f" ({_pct(_num(v) / mid - 1, 1, True)} from the middle of the entry zone)" if mid and _num(v) else ""
+    flags = [f for f, on in (("Company results are due within days, so this is held back.", c.get("results_due_soon")),
+                             ("The market is unusually jumpy, so new trades are paused.", c.get("vix_pause"))) if on]
+    rng = c.get("range_20d_80pct") or []
+    be = _num((m.get("score") or {}).get("breakeven"))
+    why_raw = " ".join(str(c.get("why") or "").split())
+    det = [f"<li>{_e(c.get('checks_agree') or 0)} of {_e(c.get('checks_active') or 0)} independent checks agree.</li>",
+           f"<li>Last close: {money(c.get('close'))}.</li>",
+           f"<li>Stop{_e(dist(c.get('stop')))}; target{_e(dist(c.get('target')))}.</li>",
+           f"<li>Expected hold: {_e(str(c.get('holding_days') or 'up to 20 trading days').replace('-', ' to '))}.</li>"]
+    if len(rng) == 2:
+        det.append(f"<li>In 8 of 10 similar cases the price 20 days later was between {money(rng[0])} and "
+                   f"{money(rng[1])}.</li>")
+    if be:
+        det.append(f"<li>About {int(round(be * 100))} in 100 is roughly break-even after costs, because a win is "
+                   "about twice the size of a loss.</li>")
+    if why_raw and not BANNED.search(why_raw) and JARGON.search(why_raw):
+        det.append(f"<li>Engine's reasons: {_e(why_raw)}</li>")
+    det.append(f"<li>Engine level: {_e(c.get('level') or 'NO TRADE')}.</li>")
+    return (f'<article class="pick {lab}"><div class="top"><span class="sym"><span class="rk">{i}.</span> '
+            f'{_e(c.get("symbol"))}</span><span class="badge {lab}">{lab}</span></div>'
+            f'<p class="mean">{_e(LABEL_MEANING[lab])}</p>'
+            f'<p class="odds"><b>Odds: {_e(odds_text(c.get("odds")))}</b> of reaching the target before the stop.</p>'
+            f'<div class="lv"><div><span>Entry zone (next open)</span><b>{_e(zone)}</b></div>'
+            f'<div><span>Stop (exit if it falls here)</span><b>{_e(money(c.get("stop")))}</b></div>'
+            f'<div><span>Target (exit if it rises here)</span><b>{_e(money(c.get("target")))}</b></div></div>'
+            f'<p class="why">{_e(plain_reason(c.get("why")))}</p>'
+            + "".join(f'<p class="flag">{_e(f)}</p>' for f in flags)
+            + f'<details><summary>Details</summary><ul>{"".join(det)}</ul></details></article>')
+
+
+def _picks(m: dict) -> str:
+    cards = list(m.get("cards") or [])[:TOP_N]
+    if not cards:
+        return ('<p class="empty"><b>No picks today.</b> The tool has nothing to show for this market from the latest '
+                'prices. That is normal; check again after the next daily run.</p>')
+    n = {lab: sum(plain_label(c.get("level")) == lab for c in cards) for lab in ("Strong", "Watch", "Skip")}
+    if n["Strong"]:
+        line = f"{n['Strong']} Strong today. Read each card before doing anything, even on paper."
+    elif n["Watch"]:
+        line = "No Strong picks today, only Watch. Most people would wait."
+    else:
+        line = "Nothing is worth a trade today: all are Skip. That is normal; the tool only speaks up when the odds are good."
+    return (f'<p class="count"><b>{n["Strong"]}</b> Strong · <b>{n["Watch"]}</b> Watch · <b>{n["Skip"]}</b> Skip</p>'
+            f'<p class="lead">{_e(line)}</p><div class="picks">'
+            + "".join(_pick(i + 1, c, m) for i, c in enumerate(cards)) + "</div>")
+
+
+def _score(m: dict) -> str:
+    S, R, P = m.get("score") or {}, m.get("rank_test") or {}, m.get("paper") or {}
+    bench = m.get("bench") or "index"
+    text, edge = verdict(m)
+    out = [f'<p class="verdict{"" if edge else " no"}">{_e(text)}</p>']
+    if "survivor" in str(m.get("source") or "").lower():
+        out.append('<p class="lead">Warning: the past prices for this market only include companies that are still '
+                   "listed today. Companies that failed are missing, so these past results look better than they "
+                   "really were.</p>")
+    h, pf = S.get("high") or {}, S.get("pf") or {}
+    be = _num(S.get("breakeven"))
+    if S or R:
+        per = S.get("period") or [R.get("start"), R.get("end")]
+        yrs = [str(x)[:4] for x in per if x]
+        out.append(f'<h3>Tested on past prices{" (" + yrs[0] + " to " + yrs[-1] + ")" if yrs else ""}, after costs</h3>'
+                   '<div class="tiles">')
+        if h.get("n"):
+            hit = _num(h.get("hit_rate"))
+            out.append(_tile(odds_text(hit).replace("about ", "").capitalize() if hit is not None else "n/a",
+                             f"Strong picks that reached the target first ({int(h['n']):,} picks"
+                             + (f"; about {int(round(be * 100))} in 100 is needed to break even)" if be else ")"),
+                             hit is not None and be is not None and hit < be))
+            out.append(_tile(_pct(h.get("avg_ret_net"), 2, True), "average result per Strong pick, after costs",
+                             (_num(h.get("avg_ret_net")) or 0) <= 0))
+        if _num(pf.get("cagr")) is not None:
+            out.append(_tile(_pct(pf.get("cagr"), 1, True) + " a year",
+                             f"following every Strong pick, against {_pct(pf.get('bench_cagr'), 1, True)} a year "
+                             f"for the {bench}", (_num(pf.get("cagr")) or 0) <= (_num(pf.get("bench_cagr")) or 0)))
+        if _num(R.get("cagr")) is not None:
+            out.append(_tile(_pct(R.get("cagr"), 1, True) + " a year",
+                             "the top 10 list (held 20 trading days), against "
+                             + (f"{_pct(R.get('index_cagr'), 1, True)} a year for the {bench}"
+                                if _num(R.get("index_cagr")) is not None else
+                                f"{_pct(R.get('basket_cagr'), 1, True)} a year for all stocks equally"),
+                             _num(R.get("index_cagr")) is not None and _num(R["cagr"]) <= _num(R["index_cagr"])))
+        dds = [(_num(pf.get("max_dd")), "following the Strong picks"), (_num(R.get("max_dd")), "the top 10 list")]
+        dds = [d for d in dds if d[0] is not None]
+        if dds:
+            worst = min(dds)
+            idx = _num(pf.get("bench_max_dd")) if worst[1].startswith("following") else _num(R.get("index_max_dd"))
+            out.append(_tile(_pct(worst[0], 0), f"worst fall from a peak, {worst[1]}"
+                             + (f" ({bench}: {_pct(idx, 0)})" if idx is not None else ""),
+                             idx is not None and worst[0] < idx))
+        ntr = _num(pf.get("trades")) or _num(R.get("trades"))
+        if ntr:
+            out.append(_tile(f"{int(ntr):,}", "paper trades in the test"))
+        out.append("</div>")
+    T = P.get("trades") or {}
+    if P:
+        if T.get("resolved"):
+            live = (f"{T['resolved']} paper trades have finished since the daily run began: {odds_text(T.get('hit_rate'))} "
+                    f"reached the target first, average result {_pct(T.get('avg_ret_net'), 2, True)} after costs. ")
+            live += "That is far too few to judge; it takes a few hundred." if T["resolved"] < 100 else ""
+        elif T.get("open"):
+            due = min([d for d in ((P.get("levels") or {}).get(lv, {}).get("first_due") for lv in ("HIGH", "LOW")) if d],
+                      default=None)
+            live = (f"No live paper trade has finished yet; {T['open']} still open"
+                    + (f", the first due around {_day(due)}" if due else "") + ". It takes a few hundred finished "
+                    "trades to judge the tool.")
+        else:
+            live = (f"No live paper trade yet: the {P.get('predictions') or 0} picks logged so far were all Skip, and "
+                    "Skip picks are only scored as a yardstick. It takes a few hundred finished trades to judge the tool.")
+    else:
+        live = "No live paper record for this market yet."
+    out.append(f'<h3>Live paper record</h3><p>{_e(live)}</p>')
+    return "".join(out)
+
+
+def _more(m: dict) -> str:
+    """Everything technical, behind one toggle."""
+    S, R, P, K = m.get("score") or {}, m.get("rank_test") or {}, m.get("paper") or {}, m.get("ranked") or {}
+    cur, loc = m.get("currency") or "", m.get("locale") or "en-US"
+    parts = []
+    if (K.get("top") or []):
+        rows = "".join(f'<tr><td class="n">{_e(r.get("rank"))}</td><td><b>{_e(r.get("symbol"))}</b></td>'
+                       f'<td class="n">{_e(_money(r.get("close"), cur, loc))}</td>'
+                       f'<td class="n">{_e(_pct(r.get("exp_move_20d"), 1, True))}</td>'
+                       f'<td class="n">{_e(_pct(r.get("mom_12_1"), 0, True))}</td></tr>' for r in K["top"])
+        parts.append(f"<h4>The top 10 list to hold for {_e(K.get('hold_days') or 20)} trading days</h4>"
+                     f"<p>Ranked at the close of {_e(_day(K.get('decision_date')))} by the model's expected 20-day "
+                     "move blended with each stock's 12-month trend. Paper plan: equal amounts at the next open, "
+                     "no stop or target, rank again after the hold.</p><div class=\"tw\"><table><thead><tr>"
+                     '<th class="n">#</th><th>Stock</th><th class="n">Last close</th><th class="n">Expected 20-day '
+                     f'move</th><th class="n">12-month trend</th></tr></thead><tbody>{rows}</tbody></table></div>')
+    h, lo = S.get("high") or {}, S.get("low") or {}
+    li = []
+    if h.get("n"):
+        ci = S.get("high_ci") or []
+        li.append(f"Strong (HIGH): {int(h['n']):,} signals, hit rate {_pct(h.get('hit_rate'), 1)}"
+                  + (f" (95% range {_pct(ci[0], 1)} to {_pct(ci[1], 1)})" if len(ci) == 2 else "")
+                  + f", average {(_num(h.get('avg_R')) or 0):+.2f}R per trade (R = one stop distance), average hold "
+                  f"{(_num(h.get('avg_hold_days')) or 0):.1f} days.")
+    if lo.get("n"):
+        li.append(f"Watch (LOW): {int(lo['n']):,} signals, hit rate {_pct(lo.get('hit_rate'), 1)}, average "
+                  f"{(_num(lo.get('avg_R')) or 0):+.2f}R.")
+    if S.get("ece") is not None:
+        li.append(f"Odds honesty (calibration error, ECE): {S['ece']:.1f} points between promised and real odds.")
+    if S.get("cost") is not None:
+        li.append(f"Costs assumed: {_pct(S['cost'], 1)} per round trip.")
+    if _num(R.get("alpha_t")) is not None:
+        li.append(f"Top 10 list: alpha {_pct(R.get('alpha_per_year'), 1, True)} a year against the index, t = "
+                  f"{R['alpha_t']:.1f} (under 2 is within what luck alone can produce); all stocks equally "
+                  f"{_pct(R.get('basket_cagr'), 1, True)} a year.")
+    gates = {"hit_rate_high>=55%": "Strong picks hit at least 55% of the time",
+             "beats_nifty_after_costs": "Beats the index after costs", "drawdown_below_nifty": "Falls less than the index",
+             "calibration_error<5pp": "Odds honest to within 5 points", "n_high>=30": "At least 30 Strong picks"}
+    for k, v in (S.get("gate") or {}).items():
+        li.append(f"Pass mark, {gates.get(k, k)}: {'pass' if v else 'fail'}.")
+    if S.get("gate"):
+        li.append("Overall pass mark: " + ("passed (still paper only)." if S.get("gate_pass") else "not passed. Keep paper trading."))
+    T, Kr = P.get("trades") or {}, P.get("ranked") or {}
+    if P:
+        li.append(f"Ledger: {_e(P.get('predictions') or 0)} signals logged; {_e(T.get('resolved') or 0)} paper trades "
+                  f"finished, {_e(T.get('open') or 0)} open; top 10 lists finished {_e(Kr.get('resolved') or 0)} of "
+                  f"{_e(Kr.get('logged') or 0)}" + (f", average {_pct(Kr.get('avg_excess'), 1, True)} against all stocks"
+                                                     if _num(Kr.get("avg_excess")) is not None else "") + ".")
+        if P.get("left_out_for_data_holes"):
+            li.append(f"{P['left_out_for_data_holes']} finished signals left out for holes in the price data.")
+    for g in m.get("gaps") or []:
+        li.append(f"Price data hole: {g.get('missing_weekdays')} weekdays missing between {_day(g.get('after'))} and "
+                  f"{_day(g.get('before'))}. Short-term readings near it are less reliable.")
+    rc = m.get("results_calendar_to")
+    if m.get("as_of") and (not rc or str(rc) < str(m.get("as_of"))):
+        li.append("Company results dates are not in this market's data"
+                  + (f" after {_day(rc)}" if rc else "") + ", so the results hold-back cannot work: check a stock's "
+                  "results date yourself.")
+    if m.get("note"):
+        li.append(str(m["note"]))
+    if m.get("source"):
+        li.append(f"Data: {m['source']}")
+    if li:
+        parts.append("<h4>Test and data details</h4><ul>" + "".join(f"<li>{_e(x)}</li>" for x in li) + "</ul>")
+    if not parts:
+        return ""
+    return f'<details class="more"><summary>Details for experienced users</summary>{"".join(parts)}</details>'
+
+
+def _panel(i: int, m: dict, built: str) -> str:
+    age = stale_days(m.get("as_of"), built)
+    name = m.get("name") or m.get("key") or "Market"
+    if m.get("as_of"):
+        line = f"{name}: prices from the close of {_day(m['as_of'])}."
+    else:
+        line = f"{name}: no prices yet."
+    stale = ""
+    if age is not None and age > STALE_DAYS:
+        stale = (f'<p class="stale">These prices are {age} days old (page made {_e(_day(built))}). Do not use these '
+                 "levels today: the next open has passed. Update the data first.</p>")
+    return (f'<section class="panel" id="p{i}" aria-label="{_e(name)}"><p class="dateline">{_e(line)}</p>{stale}'
+            f'<h2>Today\'s picks</h2>{_picks(m)}<h2>How it has done</h2>{_score(m)}{_more(m)}</section>')
+
+
+HOW_TO = ["Pick a market: India or US.",
+          "Check the date line. If it says the prices are old, ignore the levels.",
+          "Look only at Strong picks. Watch means wait; Skip means leave it.",
+          ("Paper trade only: enter if the next open is inside the entry zone, then exit at the stop or the target, "
+           "whichever comes first (or after 20 trading days)."),
+          "Read \"How it has done\" before you trust any of it."]
+
+
 def render(data: dict) -> str:
     if "markets" not in data:  # a single-market payload (older callers)
         data = page([data])
-    blob = json.dumps(data, default=str).replace("</", "<\\/")
-    return TEMPLATE.replace("__DATA__", blob).replace("__DISCLAIMER__", html.escape(DISCLAIMER))
+    mk = data.get("markets") or []
+    built = str(data.get("built") or "")
+    radios = "".join(f'<input type="radio" class="tabin" name="mk" id="mk{i}" aria-label="{_e(m.get("name") or m.get("key"))}"'
+                     f'{" checked" if i == 0 else ""}>' for i, m in enumerate(mk))
+    tabs = ("" if len(mk) < 2 else '<nav class="tabs" aria-label="Market">' + "".join(
+        f'<label for="mk{i}">{_e(m.get("name") or m.get("key"))}</label>' for i, m in enumerate(mk)) + "</nav>")
+    css_tabs = "".join(f"#mk{i}:checked~main #p{i}{{display:block}}"
+                       f"#mk{i}:checked~header label[for=mk{i}]{{background:var(--ink);color:var(--bg)}}"
+                       f"#mk{i}:focus-visible~header label[for=mk{i}]{{outline:3px solid var(--acc);outline-offset:2px}}"
+                       for i in range(len(mk)))
+    panels = "".join(_panel(i, m, built) for i, m in enumerate(mk)) or (
+        '<section class="panel" id="p0" style="display:block"><h2>Today\'s picks</h2><p class="empty"><b>No picks '
+        'today.</b> No market has been run yet.</p></section>')
+    how = "".join(f"<li>{_e(x)}</li>" for x in HOW_TO)
+    gloss = "".join(f"<dt>{_e(k)}</dt><dd>{_e(v)}</dd>" for k, v in (
+        ("Strong / Watch / Skip", "The engine's HIGH / LOW / NO TRADE levels in plain words."),
+        ("Odds", ("Out of 100 similar past setups, about how many reached the target before the stop within 20 "
+                  "trading days.")),
+        ("Entry zone", ("The paper trade starts at the next session's opening price, only if that price is inside "
+                        "the zone.")),
+        ("Stop and target", ("Exit levels set from the stock's recent daily range (1 ATR below and 2 ATR above). A "
+                             "win is about twice a loss, so about 1 in 3 is roughly break-even after costs.")),
+        ("R", "A result measured in stop distances: +2R is a full win, −1R a full loss, after costs."),
+        ("Top 10 list", ("A slower idea: hold the 10 best-ranked stocks in equal amounts for 20 trading days, then "
+                         "rank again. No stop or target.")),
+        ("Tested on past prices", ("Every past result was made only with data available before that day. The "
+                                   "latest 12 months are kept back for one final check."))))
+    return (PAGE.replace("__CSS_TABS__", css_tabs).replace("__RADIOS__", radios).replace("__TABS__", tabs)
+            .replace("__HOW__", how).replace("__PANELS__", panels).replace("__GLOSS__", gloss)
+            .replace("__BUILT__", _e(_day(built) if built else "")).replace("__NOTICE__", _e(NOTICE))
+            .replace("__DISCLAIMER__", _e(DISCLAIMER)))
 
 
 def write(data: dict, path: Path) -> Path:
@@ -90,246 +449,78 @@ def write(data: dict, path: Path) -> Path:
     return path
 
 
-TEMPLATE = r"""<!DOCTYPE html>
+PAGE = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Daily stock signals (paper trading)</title>
-<meta name="claude:search" content="A phone-friendly daily page of research signals for large Indian and US stocks, one tab per market. Each shortlisted stock is marked HIGH, LOW or NO TRADE with an entry zone for the next open, a stop, a target, odds and a plain reason. Below are the ranked top 10 for the next 20 trading days, the live paper-trade record so far, and a scoreboard of how the same rules did when tested blind on past prices. It reads like a clean timetable or a stock screener results page.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<meta name="color-scheme" content="light dark">
+<title>Daily stock picks (paper trading)</title>
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#0b0b0b,#f2f2f2);--mut:light-dark(#5c5c5c,#a8a8a8);--line:light-dark(#0b0b0b,#f2f2f2);--soft:light-dark(#f1f1f1,#1c1c1c);--red:light-dark(#e4002b,#ff3b5c);--grey:light-dark(#c9c9c9,#3a3a3a)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{--bg:#fff;--ink:#111;--mut:#555;--soft:#f2f2f2;--line:#d6d6d6;--acc:#0a58ca;--good:#0b7a35;--bad:#c4122f;--warn:#fff4d6;--warnb:#c98a00}
+@media(prefers-color-scheme:dark){:root{--bg:#111;--ink:#f1f1f1;--mut:#b0b0b0;--soft:#1e1e1e;--line:#3a3a3a;--acc:#6ea8fe;--good:#4cc27a;--bad:#ff6b7d;--warn:#2b2410;--warnb:#e0a82e}}
 *{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:72px}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,"Helvetica Neue",Arial,sans-serif;overflow-x:clip}
-.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
-.wrap{max-width:1240px;margin:0 auto}
-h1,h2,h3{font-stretch:112%;font-weight:800;line-height:1.05;margin:0}
-h1{font-size:clamp(34px,6vw,52px);border-top:8px solid var(--line);padding-top:14px}
-h2{font-size:clamp(26px,4vw,38px);border-top:6px solid var(--line);padding-top:12px;margin-bottom:18px}
-p{max-width:68ch;margin:.5em 0}
-.mut{color:var(--mut)}
-.small{font-size:14px}
-.warn{border-left:6px solid var(--red);padding:10px 14px;background:var(--soft);margin:16px 0;max-width:72ch}
-.tally{display:flex;flex-wrap:wrap;gap:10px 28px;margin:18px 0 6px}
-.tally b{font-stretch:112%;font-size:clamp(38px,7vw,64px);line-height:1;display:block}
-.tally span{font-size:14px;color:var(--mut)}
-.chips{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
-.chips button{font:600 16px Archivo,Arial,sans-serif;min-height:44px;padding:0 16px;border:2px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
-.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
-button:focus-visible,a:focus-visible{outline:3px solid var(--red);outline-offset:2px}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:16px}
-.card{border-top:4px solid var(--line);padding:12px 0 6px}
-.card.HIGH{border-top-color:var(--red)}
-.top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
-.sym{font-stretch:112%;font-weight:800;font-size:26px}
-.badge{font-weight:800;font-size:14px;padding:4px 10px;border:2px solid var(--line)}
-.badge.HIGH{background:var(--red);border-color:var(--red);color:#fff}
-.badge.LOW{background:var(--ink);color:var(--bg)}
-.badge.NO{color:var(--mut);border-color:var(--grey)}
-.odds{margin:8px 0}
-.odds .bar{height:10px;background:var(--soft);position:relative;margin-top:4px}
-.odds .bar i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
-.odds .bar u{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--red)}
-.lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
-.lv div{background:var(--soft);padding:8px}
-.lv span{display:block;font-size:13px;color:var(--mut)}
-.lv b{font-size:17px}
-.why{font-size:15px}
-.flag{color:var(--red);font-weight:600;font-size:14px}
-.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:18px 28px;margin:10px 0 24px}
-.big b{font-stretch:112%;font-weight:800;font-size:clamp(36px,6vw,56px);line-height:1;display:block}
-.big span{font-size:14px;color:var(--mut);display:block;margin-top:6px}
-.big .bad b{color:var(--red)}
-.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px}
-.gate li{list-style:none;padding:8px 0;border-bottom:1px solid var(--grey);display:flex;gap:10px}
-.gate{padding:0;margin:0}
-.gate b{min-width:3.4em}
-.ok{color:var(--ink)}.no{color:var(--red)}
-.cal div{display:grid;grid-template-columns:5.5em minmax(0,1fr);gap:8px;align-items:center;margin:6px 0;font-size:14px}
-.cal .b{position:relative;height:18px;background:var(--soft)}
-.cal .b i{position:absolute;inset:0 auto 0 0;background:var(--ink)}
-.cal .b u{position:absolute;top:-3px;bottom:-3px;width:3px;background:var(--red)}
-svg{display:block;width:100%;height:240px}
-.key{font-size:14px;color:var(--mut)}.key i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:6px}
-dl{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:8px 18px;max-width:900px}
-dt{font-weight:700}dd{margin:0}
-@media(max-width:600px){dl{grid-template-columns:minmax(0,1fr)}dd{margin-bottom:8px}}
-footer{border-top:8px solid var(--line)}
-.empty{background:var(--soft);padding:18px;max-width:72ch}
-.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 4px}
-.tabs button{font:800 18px Archivo,Arial,sans-serif;font-stretch:112%;min-height:48px;padding:0 18px;border:3px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
-.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg)}
-table{border-collapse:collapse;width:100%;max-width:900px;font-size:15px}
-th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--grey);vertical-align:top}
-th{font-size:13px;color:var(--mut);font-weight:600;border-bottom:2px solid var(--line)}
-td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
-.tablewrap{overflow-x:auto}
-.stale{border-left:6px solid var(--red);padding:10px 14px;background:var(--soft);margin:12px 0;max-width:72ch;font-weight:600}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:hidden}
+header,main,footer{max-width:960px;margin:0 auto;padding:16px max(16px,env(safe-area-inset-left,0px))}
+h1{font-size:26px;line-height:1.2;margin:4px 0 8px}
+h2{font-size:22px;margin:28px 0 8px;padding-top:10px;border-top:3px solid var(--ink)}
+h3{font-size:17px;margin:18px 0 8px}h4{font-size:16px;margin:16px 0 6px}
+p{margin:.45em 0}
+.notice{background:var(--soft);border-left:5px solid var(--bad);padding:8px 12px;font-weight:600}
+.how{border:2px solid var(--line);padding:6px 14px;margin:12px 0}
+.how h2{border:0;margin:6px 0;padding:0;font-size:18px}
+.how ol{margin:4px 0 8px;padding-left:22px}.how li{margin:3px 0}
+.tabin{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.tabs{display:flex;gap:10px;margin:14px 0 2px}
+.tabs label{flex:1;text-align:center;font-weight:700;font-size:17px;min-height:48px;display:flex;align-items:center;justify-content:center;padding:6px 12px;border:2px solid var(--ink);border-radius:10px;cursor:pointer;background:var(--bg);color:var(--ink)}
+.panel{display:none}
+__CSS_TABS__
+.dateline{font-size:18px;font-weight:700;margin-top:6px}
+.stale{background:var(--warn);border-left:5px solid var(--warnb);padding:8px 12px;font-weight:600}
+.count{font-size:17px}.lead{color:var(--mut)}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:14px;margin-top:10px}
+.pick{border:1px solid var(--line);border-top:5px solid var(--line);border-radius:10px;padding:10px 12px}
+.pick.Strong{border-top-color:var(--good)}.pick.Watch{border-top-color:var(--warnb)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.sym{font-weight:800;font-size:20px;overflow-wrap:anywhere}.rk{color:var(--mut);font-weight:600}
+.badge{font-weight:800;font-size:14px;padding:3px 10px;border-radius:999px;border:2px solid var(--line);color:var(--mut)}
+.badge.Strong{background:var(--good);border-color:var(--good);color:#fff}
+.badge.Watch{border-color:var(--warnb);color:var(--ink)}
+.mean{font-size:14px;color:var(--mut)}
+.odds{font-size:16px}
+.lv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}
+.lv div{background:var(--soft);padding:6px 8px;border-radius:6px}
+.lv span{display:block;font-size:12px;color:var(--mut);line-height:1.25}
+.lv b{font-size:15px;overflow-wrap:anywhere}
+@media(max-width:420px){.lv{grid-template-columns:minmax(0,1fr)}.lv div{display:flex;justify-content:space-between;gap:8px;align-items:baseline}}
+.why{font-size:15px}.flag{color:var(--bad);font-weight:600;font-size:14px}
+details{margin-top:6px}summary{cursor:pointer;color:var(--acc);font-weight:600;min-height:32px;padding:4px 0}
+details ul{padding-left:20px;font-size:14px;margin:4px 0}
+.empty{background:var(--soft);padding:14px;border-radius:8px}
+.verdict{font-size:18px;font-weight:700;border-left:5px solid var(--good);padding:8px 12px;background:var(--soft)}
+.verdict.no{border-left-color:var(--bad)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,200px),1fr));gap:10px}
+.tile{background:var(--soft);padding:10px 12px;border-radius:8px}
+.tile b{display:block;font-size:24px;line-height:1.15}.tile span{font-size:14px;color:var(--mut)}
+.tile.bad b{color:var(--bad)}
+.more{border-top:1px solid var(--line);margin-top:22px;padding-top:6px}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:600}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+dl{margin:6px 0}dt{font-weight:700;margin-top:8px}dd{margin:0}
+footer{color:var(--mut);font-size:14px;border-top:3px solid var(--ink);margin-top:24px}
+label:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 </style></head><body>
-
-<header class="band"><div class="wrap">
-<h1 id="hd">Today's signals</h1>
-<div class="tabs" role="tablist" aria-label="Market" id="tabs"></div>
-<p id="sub" class="mut"></p>
-<div id="stale"></div>
-<div class="tally" id="tally"></div>
-<p class="warn"><strong>Paper trading only.</strong> These are research odds, not advice and not a promise. Many will lose. __DISCLAIMER__</p>
-</div></header>
+__RADIOS__
+<header>
+<h1>Daily stock picks</h1>
+<p class="notice">__NOTICE__</p>
+<section class="how"><h2>How to use this</h2><ol>__HOW__</ol></section>
+__TABS__
+</header>
 <main>
-<section class="band" id="today"><div class="wrap">
-<h2>Shortlist for the next trading day</h2>
-<p class="small mut">The 15 stocks the model rates highest today, each checked again by independent tests. Most days most of them are "No trade".</p>
-<div class="chips" role="group" aria-label="Show">
-<button id="f-all" data-f="all" aria-pressed="true">All</button>
-<button id="f-HIGH" data-f="HIGH" aria-pressed="false">HIGH</button>
-<button id="f-LOW" data-f="LOW" aria-pressed="false">LOW</button>
-<button id="f-NO" data-f="NO TRADE" aria-pressed="false">No trade</button>
-</div>
-<div class="cards" id="cards"></div>
-</div></section>
-<section class="band" id="ranked"><div class="wrap">
-<h2>Top 10 to hold for the next 20 trading days</h2>
-<p class="small mut" id="ranked-sub"></p>
-<div class="tablewrap" id="ranked-table"></div>
-<p class="small mut" id="ranked-test"></p>
-</div></section>
-<section class="band" id="paper"><div class="wrap">
-<h2>Paper-trade record so far</h2>
-<p class="small mut">Every signal above is written to a tamper-evident log before anyone knows how it ends, then scored on real prices once its 20 trading days are over. No real money.</p>
-<div class="big" id="paper-big"></div>
-<p id="paper-note"></p>
-</div></section>
-<section class="band" id="score"><div class="wrap">
-<h2>How it did when tested on past prices</h2>
-<p id="score-sub" class="mut"></p>
-<div class="big" id="big"></div>
-<div class="cols">
-<div><h3 id="eq-h">Strategy against the index</h3><p class="key"><i style="background:var(--red)"></i>Paper portfolio of HIGH signals <i style="background:var(--mut);margin-left:12px"></i><span id="eq-bench">Index</span></p><svg id="eq" role="img" aria-label="Growth of the paper portfolio against the index"></svg></div>
-<div><h3>Does "38 in 100" mean 38 in 100?</h3><p class="small mut">Each row groups past signals by the odds the tool gave. Black is how often they really hit the target; the red tick is the odds promised. Close together means the odds can be trusted.</p><div class="cal" id="cal"></div></div>
-</div>
-<h3 style="margin-top:28px">The pass mark it must beat before anyone relies on it</h3>
-<ul class="gate" id="gate"></ul>
-</div></section>
-<section class="band"><div class="wrap">
-<h2>Words on this page</h2>
-<dl>
-<dt>HIGH</dt><dd>The strongest setups: good odds and most checks agree. Still a bet, not a sure thing.</dd>
-<dt>LOW</dt><dd>Odds just above what is needed to break even. Weaker; many traders would skip these.</dd>
-<dt>No trade</dt><dd>Nothing worth doing in this stock today.</dd>
-<dt>Entry</dt><dd>The paper trade starts at the next session's opening price, only if that price is inside the entry zone. Skip it if the stock opens outside.</dd>
-<dt>Stop</dt><dd>Sell if the price falls to here. Each loss is kept to about one stop's distance.</dd>
-<dt>Target</dt><dd>Sell if the price rises to here. It is twice as far as the stop, so one win pays for about two losses.</dd>
-<dt>Odds</dt><dd>Out of 100 similar past setups, how many reached the target before the stop within 20 trading days.</dd>
-<dt>Break-even</dt><dd>Because wins are bigger than losses, odds of about 1 in 3 is roughly break-even after costs. Odds above that are what make a signal worth a look.</dd>
-<dt>R</dt><dd>Result measured in stop distances: +2R is a full win, -1R a full loss, after costs.</dd>
-<dt>Top 10</dt><dd>A different, slower idea: hold the 10 best-ranked stocks in equal amounts for 20 trading days, then rank again. No stop or target.</dd>
-<dt>Checks agree</dt><dd>Independent checks (price-path simulation, similar past charts, delivery and volume buying, market and sector trend) that each vote for or against.</dd>
-<dt>Tested blind</dt><dd>Every past result shown was made only with data available before that day, then scored later. The last 12 months are locked away for one final check.</dd>
-</dl>
-</div></section>
+__PANELS__
+<details class="more"><summary>What the words mean</summary><dl>__GLOSS__</dl></details>
 </main>
-<footer class="band"><div class="wrap"><p class="small mut" id="src"></p><p class="small">__DISCLAIMER__ Not registered with SEBI or the SEC as research or advice.</p></div></footer>
-<script type="application/json" id="data">__DATA__</script>
-<script>
-{
-const ALL=JSON.parse(document.getElementById('data').textContent);
-const MK=ALL.markets||[];
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const pct=(x,d=0)=>x==null?'n/a':(x*100).toFixed(d)+'%';
-const spct=(x,d=1)=>x==null?'n/a':(x>0?'+':'')+(x*100).toFixed(d)+'%';
-const day=s=>{if(!s)return'';const[y,m,d]=String(s).slice(0,10).split('-').map(Number);return new Date(y,m-1,d).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})};
-const ddiff=(a,b)=>{if(!a||!b)return null;const f=s=>{const[y,m,d]=String(s).slice(0,10).split('-').map(Number);return Date.UTC(y,m-1,d)};return Math.round((f(b)-f(a))/864e5)};
-let D=MK[0]||{},F='all';
-const money=x=>x==null?'n/a':(D.currency||'')+Number(x).toLocaleString(D.locale||'en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
-const big=v=>D.currency==='₹'?'₹'+(v/1e5).toFixed(1)+'L':(D.currency||'')+(v/1e6).toFixed(2)+'M';
-const tabs=document.getElementById('tabs');
-tabs.innerHTML=MK.map((m,i)=>`<button role="tab" data-i="${i}" aria-selected="${i===0}">${esc(m.name||m.key)}</button>`).join('');
-if(MK.length<2)tabs.hidden=true;
-const card=c=>{
- const S=D.score||{},be=S.breakeven||0.34;
- const lv=c.level||'NO TRADE',cls=lv==='NO TRADE'?'NO':lv,o=c.odds??0,mid=c.entry_zone?(c.entry_zone[0]+c.entry_zone[1])/2:null;
- const dist=v=>mid&&v?` <span class="mut small">(${((v/mid-1)*100).toFixed(1)}%)</span>`:'';
- const flags=[c.results_due_soon?'Results are due within days, so this is held back.':'',c.vix_pause?'The market is unusually jumpy, so new trades are paused.':''].filter(Boolean);
- return `<article class="card ${esc(lv==='HIGH'?'HIGH':'')}"><div class="top"><span class="sym">${esc(c.symbol)}</span><span class="badge ${esc(cls)}">${esc(lv)}</span></div>
- <div class="odds"><b>${Math.round(o*100)} in 100</b> <span class="mut small">chance to reach the target first (break-even is about ${Math.round(be*100)})</span><div class="bar"><i style="width:${Math.min(100,o*100)}%"></i><u style="left:${be*100}%"></u></div></div>
- <div class="lv"><div><span>Entry at next open, if within</span><b>${c.entry_zone?money(c.entry_zone[0])+' to '+money(c.entry_zone[1]):'n/a'}</b></div><div><span>Stop</span><b>${money(c.stop)}</b>${dist(c.stop)}</div><div><span>Target</span><b>${money(c.target)}</b>${dist(c.target)}</div></div>
- <p class="why">${esc(c.why)} <span class="mut small">${c.checks_agree??0} of ${c.checks_active??0} checks agree. Last close ${money(c.close)}. Expected hold: ${esc(String(c.holding_days||'up to 20 trading days').replace(/(\d+)-(\d+)/,'$1 to $2'))}.</span></p>
- ${flags.map(f=>`<p class="flag">${esc(f)}</p>`).join('')}</article>`};
-const drawCards=()=>{const cards=D.cards||[],list=cards.filter(c=>F==='all'||c.level===F);
- document.getElementById('cards').innerHTML=list.length?list.map(card).join(''):`<div class="empty">${F==='all'?'No stocks made the shortlist today.':'No '+esc(F==='NO TRADE'?'no-trade':F)+' signals today. That is normal: the tool only speaks up when the odds are clearly good.'}</div>`};
-for(const b of document.querySelectorAll('.chips button'))b.addEventListener('click',()=>{F=b.dataset.f;for(const x of document.querySelectorAll('.chips button'))x.setAttribute('aria-pressed',x===b);drawCards()});
-const drawRanked=()=>{
- const R=D.ranked,el=document.getElementById('ranked-table');
- if(!R||!(R.top||[]).length){el.innerHTML='<p class="empty">No ranked list yet.</p>';document.getElementById('ranked-sub').textContent='';document.getElementById('ranked-test').textContent='';return}
- document.getElementById('ranked-sub').textContent=`Ranked at the close of ${day(R.decision_date)} by blending the model's expected 20-day move with each stock's 12-month price trend (skipping the last month). Paper plan: buy all 10 in equal amounts at the next open, hold ${R.hold_days} trading days, then rank again. No stop or target.`;
- el.innerHTML=`<table><thead><tr><th class="n">#</th><th>Stock</th><th class="n">Last close</th><th class="n">Model's expected 20-day move</th><th class="n">12-month trend</th></tr></thead><tbody>${R.top.map(r=>`<tr><td class="n">${r.rank}</td><td><b>${esc(r.symbol)}</b></td><td class="n">${money(r.close)}</td><td class="n">${spct(r.exp_move_20d)}</td><td class="n">${spct(r.mom_12_1,0)}</td></tr>`).join('')}</tbody></table>`;
- const T=D.rank_test;
- document.getElementById('ranked-test').textContent=T?`Tested on past prices (${day(T.start)} to ${day(T.end)}, after costs${T.same_rule?'':', ranking by the model alone, before the trend blend was added'}): a top-10 list made ${pct(T.cagr,1)} a year (worst fall ${pct(T.max_dd,0)}), against ${pct(T.basket_cagr,1)} a year for holding every stock in the pool equally. `+(T.t==null?'':Math.abs(T.t)<2?`That gap is within what luck alone can produce (t = ${T.t.toFixed(1)}).`:`That gap is bigger than luck usually gives (t = ${T.t.toFixed(1)}), but read the caveats before trusting it.`):'';
-};
-const drawPaper=()=>{
- const P=D.paper,el=document.getElementById('paper-big');
- if(!P){el.innerHTML='';document.getElementById('paper-note').textContent='No paper record yet.';return}
- const T=P.trades||{},H=(P.levels||{}).HIGH||{},L=(P.levels||{}).LOW||{},N=(P.levels||{})['NO TRADE']||{},K=P.ranked||{};
- const items=[[String(T.resolved??0),'paper trades (HIGH or LOW) finished so far'],
-  [T.resolved?pct(T.hit_rate):'n/a','of finished paper trades hit the target first'],
-  [T.resolved?(T.avg_R>0?'+':'')+T.avg_R.toFixed(2)+'R':'n/a','average result per finished paper trade, after costs'],
-  [String(T.open??0),`paper trades still open (${H.open??0} HIGH, ${L.open??0} LOW)`],
-  [String(K.resolved??0)+' of '+String(K.logged??0),'daily top-10 lists finished their 20 days'+(K.avg_excess!=null?`; on average ${spct(K.avg_excess)} against all stocks`:'')]];
- el.innerHTML=items.map(([v,l])=>`<div><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
- const due=[H.first_due,L.first_due,N.first_due].filter(Boolean).sort()[0];
- document.getElementById('paper-note').textContent=P.note+(due?` The first open signal can be scored around ${day(due)}, once the data reaches that date.`:'')+` ${P.predictions} signals logged in all (${N.logged??0} of them "No trade", which are scored too as a yardstick).`
-  +(P.left_out_for_data_holes?` ${P.left_out_for_data_holes} finished signals are left out because their 20 days span a hole in the price data.`:'')
-  +(P.opened_outside_zone?` ${P.opened_outside_zone} opened outside their entry zone; they still count, as in the backtest.`:'');
-};
-const drawScore=()=>{
- const S=D.score,sec=document.getElementById('score');
- for(const id of['big','cal','gate'])document.getElementById(id).innerHTML='';
- document.getElementById('eq').innerHTML='';
- const be=(S||{}).breakeven||0.34;
- document.getElementById('eq-h').textContent='Strategy against the '+(D.bench||'index');
- document.getElementById('eq-bench').textContent=D.bench||'Index';
- if(!S){document.getElementById('score-sub').textContent='No backtest yet for this market.';return}
- const h=S.high||{},p=S.pf||{};
- document.getElementById('score-sub').textContent=`Real daily prices, ${day(S.period?.[0])} to ${day(S.period?.[1])}, after ${pct(S.cost,1)} costs per round trip. Each result was made without seeing the future.`;
- const items=[[pct(h.hit_rate),`of ${h.n??0} HIGH signals hit the target first`,(h.hit_rate??0)<be],
-  [(h.avg_R==null?'n/a':(h.avg_R>0?'+':'')+h.avg_R.toFixed(2)+'R'),'average result per HIGH signal (1R = one stop distance)',(h.avg_R??0)<=0],
-  [pct(p.cagr,1),`a year for the paper portfolio, against ${pct(p.bench_cagr,1)} for the ${D.bench||'index'}`,(p.cagr??0)<=(p.bench_cagr??0)],
-  [pct(p.max_dd,0),`worst fall from a peak, against ${pct(p.bench_max_dd,0)} for the ${D.bench||'index'}`,false],
-  [(S.ece==null?'n/a':S.ece.toFixed(1)+' pts'),'average gap between promised and real odds',(S.ece??99)>=5]];
- document.getElementById('big').innerHTML=items.map(([v,l,bad])=>`<div class="${bad?'bad':''}"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join('');
- document.getElementById('cal').innerHTML=(S.calib||[]).map(r=>`<div><span>${Math.round((r.p??0)*100)} in 100</span><span class="b" title="${r.n} signals"><i style="width:${(r.h??0)*100}%"></i><u style="left:${(r.p??0)*100}%"></u></span></div>`).join('');
- const G={"hit_rate_high>=55%":"HIGH signals hit the target at least 55% of the time","beats_nifty_after_costs":"Beats the index after costs","drawdown_below_nifty":"Falls less than the index at its worst","calibration_error<5pp":"Odds are honest to within 5 points","n_high>=30":"At least 30 HIGH signals to judge from","n_signals>=100":"At least 100 signals to judge from","expectancy_lower_bound>0":"Average result is positive even on the cautious estimate","beats_nifty_risk_adjusted":"Beats the index for the risk taken"};
- document.getElementById('gate').innerHTML=Object.entries(S.gate||{}).map(([k,v])=>`<li><b class="${v?'ok':'no'}">${v?'Pass':'Fail'}</b><span>${esc(G[k]||k)}</span></li>`).join('')+`<li><b class="${S.gate_pass?'ok':'no'}">${S.gate_pass?'Pass':'Fail'}</b><span><strong>Overall: ${S.gate_pass?'passes the research bar (still paper only)':'not ready for real money. Keep paper trading.'}</strong></span></li>`;
- plot();
-};
-const svg=document.getElementById('eq');
-const plot=()=>{const cv=(D.score||{}).curve||[];const W=svg.clientWidth||600,H=240,P=34;if(cv.length<2){svg.innerHTML='';return}
- const vals=cv.flatMap(r=>[r[1],r[2]]).filter(v=>v!=null),lo=Math.min(...vals),hi=Math.max(...vals);
- const x=i=>P+(W-P-8)*i/(cv.length-1),y=v=>8+(H-36)*(1-(v-lo)/((hi-lo)||1));
- const line=(k,col,w)=>`<polyline fill="none" stroke="${col}" stroke-width="${w}" points="${cv.map((r,i)=>r[k]==null?'':x(i).toFixed(1)+','+y(r[k]).toFixed(1)).join(' ')}"/>`;
- const yr=s=>String(s).slice(0,4),ticks=[0,Math.floor(cv.length/2),cv.length-1];
- svg.setAttribute('viewBox',`0 0 ${W} ${H}`);
- svg.innerHTML=line(2,'var(--mut)',2)+line(1,'var(--red)',3)+ticks.map(i=>`<text x="${x(i)}" y="${H-6}" font-size="13" fill="var(--mut)" text-anchor="${i===0?'start':i===cv.length-1?'end':'middle'}">${esc(yr(cv[i][0]))}</text>`).join('')+`<text x="0" y="16" font-size="13" fill="var(--mut)">${esc(big(hi))}</text><text x="0" y="${H-30}" font-size="13" fill="var(--mut)">${esc(big(lo))}</text>`};
-if(window.ResizeObserver){new ResizeObserver(plot).observe(svg);}else{addEventListener('resize',plot);}
-const show=i=>{D=MK[i]||{};F='all';
- for(const b of tabs.querySelectorAll('button'))b.setAttribute('aria-selected',b.dataset.i==String(i));
- for(const x of document.querySelectorAll('.chips button'))x.setAttribute('aria-pressed',x.dataset.f==='all');
- const cards=D.cards||[],cnt=l=>cards.filter(c=>c.level===l).length;
- document.getElementById('hd').textContent=`Today's signals: ${D.name||D.key||''}`;
- document.getElementById('sub').textContent=D.as_of?`From the close of ${day(D.as_of)}, for the next trading day.${D.note?' '+D.note:''}`:'No signals yet.';
- const age=ddiff(D.as_of,ALL.built);
- document.getElementById('stale').innerHTML=age!=null&&age>4?`<p class="stale">These prices end on ${esc(day(D.as_of))}, ${age} days before this page was made (${esc(day(ALL.built))}). The next open has already passed, so treat these as a record of what the tool said, not as today's levels. Update the data first.</p>`:'';
- const gaps=D.gaps||[];
- if(gaps.length)document.getElementById('stale').insertAdjacentHTML('beforeend',`<p class="stale">The price data has a hole: no prices for ${gaps.map(g=>`${g.missing_weekdays} weekdays between ${esc(day(g.after))} and ${esc(day(g.before))}`).join('; ')}. Short-term readings near it are less reliable.</p>`);
- if(D.as_of&&(!D.results_calendar_to||D.results_calendar_to<D.as_of))document.getElementById('stale').insertAdjacentHTML('beforeend',`<p class="small mut">Upcoming company results dates are not in this market's data${D.results_calendar_to?' after '+esc(day(D.results_calendar_to)):''}, so the "results due soon" hold-back cannot work here. Check a stock's results date yourself: prices often jump on that day.</p>`);
- document.getElementById('tally').innerHTML=[['HIGH',cnt('HIGH')],['LOW',cnt('LOW')],['No trade',cnt('NO TRADE')]].map(([l,n])=>`<div><b>${n}</b><span>${l}</span></div>`).join('');
- drawCards();drawRanked();drawPaper();drawScore();
- document.getElementById('src').textContent='Data: '+(D.source||'n/a');
-};
-for(const b of tabs.querySelectorAll('button'))b.addEventListener('click',()=>show(Number(b.dataset.i)));
-show(0);
-}
-</script></body></html>
+<footer><p><strong>__NOTICE__</strong> __DISCLAIMER__ Not registered with SEBI or the SEC as research or advice. Many
+picks lose. Page made __BUILT__.</p></footer>
+</body></html>
 """
