@@ -97,12 +97,13 @@ Seven helpers worked side by side, each on its own branch: two bug hunters, four
   weights, sector caps, a learned regime filter.
 - **Speed:** a backtest takes about half the time and half the memory, with identical results.
 
-Walk-forward on the rebuilt data, after costs:
+Walk-forward on the rebuilt data, after costs (HIGH columns updated 21 Dec 2026 after the round-2 fix that keeps the
+sector map out of the cross-market check; the ranked columns did not change):
 
 | | HIGH signals | HIGH hit rate | Average per HIGH | Odds error | Top-10 a year (worst fall) | Basket a year | Index a year |
 |---|---|---|---|---|---|---|---|
-| India, Jun 2015 to Nov 2025 | 3,862 | 36.1% (32.2-40.0) | -0.09R | 3.3 pts | 10.7% (-53%) | 10.5% | Nifty 12.7% (-36%) |
-| US, Jan 2015 to Nov 2025 | 6,616 | 37.5% (33.7-41.0) | -0.02R | 4.4 pts | 33.5% (-40%) | 17.1% | 8.9% (equal-weight) |
+| India, Jun 2015 to Nov 2025 | 2,155 | 35.3% (30.1-40.1) | -0.10R | 3.3 pts | 10.7% (-53%) | 10.5% | Nifty 12.7% (-36%) |
+| US, Jan 2015 to Nov 2025 | 6,438 | 37.1% (33.4-40.5) | -0.03R | 3.9 pts | 33.5% (-40%) | 17.1% | 8.9% (equal-weight) |
 
 India: the top 10 matches the basket (+0.2% a year, t 0.04) and trails the Nifty, so there is no edge. US: +15.1% a
 year over the basket (t 1.9), but the US files hold only stocks still listed today, and momentum among survivors is
