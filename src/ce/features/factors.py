@@ -9,6 +9,10 @@
 - ``resmom_12_1``: 12-1 momentum of returns net of the market (residual momentum: Blitz, Huij and Martens 2011): the
   daily residuals r - beta * r_index over bars t-270 .. t-21, with beta estimated over the same 250 bars (ending at
   t-21), as their mean over their standard deviation times sqrt(count) (a t-statistic).
+- ``id_12_1``: information discreteness over the 12-1 momentum window (frog in the pan: Da, Gurun and Warachka 2014):
+  sign(PRET) x (share of down days - share of up days) over the daily returns of bars t-251 .. t-21 (the same 231
+  returns that make ``mom_12_1``). Low = the trend came in many small steps (continuous), which the paper finds
+  continues; high = a few big jumps. Used with a "-" sign in ``rank_blend``.
 - short-term reversal (``ret_20``) and 52-week-high proximity (``dist_hi252``, George and Hwang 2004) are already
   stock features.
 
@@ -21,7 +25,7 @@ import pandas as pd
 
 from ce.features.xsrank import StockBlocks
 
-FACTOR_COLS = ["vol_60", "vol_250", "beta_250", "amihud_250", "resmom_12_1"]
+FACTOR_COLS = ["vol_60", "vol_250", "beta_250", "amihud_250", "resmom_12_1", "id_12_1"]
 
 
 def price_factors(prices: pd.DataFrame, index: pd.DataFrame | pd.Series | None = None, long: int = 250,
@@ -43,6 +47,15 @@ def price_factors(prices: pd.DataFrame, index: pd.DataFrame | pd.Series | None =
               else p["close"].to_numpy(float) * p.get("volume", pd.Series(np.nan, index=p.index)).to_numpy(float))
         illiq = np.where(np.isfinite(tv) & (tv > 0), np.abs(r) / tv, np.nan)
         out["amihud_250"] = b.rolling(illiq, long, mp_l).mean().to_numpy()
+        # frog in the pan: the 12-1 window's returns (bars t-251+1 .. t-21 as returns, like mom_12_1)
+        w = 252 - skip
+        mp_w = max(2, int(w * min_frac))
+        fin = np.isfinite(r)
+        up_, dn_ = np.where(fin, (r > 0).astype(float), np.nan), np.where(fin, (r < 0).astype(float), np.nan)
+        lag = lambda x: b.shift(x, skip)
+        pret = lag(b.rolling(r, w, mp_w).sum().to_numpy())
+        out["id_12_1"] = np.sign(pret) * (lag(b.rolling(dn_, w, mp_w).mean().to_numpy())
+                                          - lag(b.rolling(up_, w, mp_w).mean().to_numpy()))
         beta = np.full(len(p), np.nan)
         resmom = np.full(len(p), np.nan)
         if index is not None:

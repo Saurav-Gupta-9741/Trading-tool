@@ -6,6 +6,7 @@ then, so their ``label_end`` (used by the purge, the research mask and every "re
 earlier than that day. Before the fix it was the stock's last bar, so a fold starting a few days after a delisting
 trained on outcomes it could not yet know.
 """
+import numpy as np
 import pandas as pd
 
 from ce.labels.triple_barrier import label_panel
@@ -38,3 +39,24 @@ def test_ended_stock_tail_rows_end_when_the_end_is_known():
  # so a block starting after the last bar but before the end is known does not train on them
  ts = DAYS[33]
  assert not ((lab["symbol"] == "DEAD") & (lab["label_end"] < ts) & (lab["date"] >= DAYS[26])).any()
+
+
+def test_frog_in_the_pan_uses_only_the_12_1_window():
+    from ce.features.factors import price_factors
+
+    rng = np.random.default_rng(0)
+    n = 320
+    days = pd.bdate_range("2020-01-01", periods=n)
+    steps = np.r_[np.full(160, 0.001), rng.normal(0, 0.02, n - 160)]
+    p = pd.DataFrame({"symbol": "A", "date": days, "close": 100 * np.exp(np.cumsum(steps))})
+    f = price_factors(p).set_index("date")["id_12_1"]
+    t = 300
+    # changing every bar after t-21 leaves the value at t unchanged (it reads returns up to bar t-21 only)
+    q = p.copy()
+    q.loc[t - 20:, "close"] *= np.exp(rng.normal(0, 0.05, n - (t - 20)))
+    assert np.isclose(price_factors(q).set_index("date")["id_12_1"].iloc[t], f.iloc[t])
+    # by hand: returns of bars t-251+1 .. t-21
+    r = np.diff(np.log(p["close"].to_numpy()))[t - 252: t - 21]
+    want = np.sign(r.sum()) * ((r < 0).mean() - (r > 0).mean())
+    assert np.isclose(f.iloc[t], want)
+    assert f.iloc[:252].isna().all() or f.iloc[:200].isna().all()
