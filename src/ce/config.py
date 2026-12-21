@@ -129,7 +129,8 @@ class Settings:
     # averages; classifier members are each Platt-calibrated on the fold's calibration block first (never on test rows).
     # Tested 18 Dec 2026 on India and the US (reports/sig_ensemble_plan.md): 5 LightGBM seeds and lgbm x2 + catboost +
     # logit both LOWERED the pooled AUC (~0.015) with within-day ranking unchanged, and the ranked top-10 did not beat
-    # the basket by more in both markets, so off by default. Untested next step: ensemble_calibrate=False.
+    # the basket by more in both markets, so off by default. ensemble_calibrate=False with 5 seeds (18 Dec 2026, round 2,
+    # reports/leads_plan.md) won the AUC back but only matched the single model (India a bit better, US a bit worse).
     ensemble: tuple = ()
     ensemble_calibrate: bool = True
     ev_filter: bool = False             # HIGH only when the predicted forward return beats cost_round_trip
