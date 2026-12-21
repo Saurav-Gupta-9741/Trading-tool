@@ -477,13 +477,16 @@ python -m pytest tests/kits    # tricky-case test kits only
 ce stress --oos data/v6_oos.parquet --out reports/stress.json   # results in past crises
 ```
 
-**Daily run with the mirror**: clone the bhavcopy mirror once, set `CE_MIRROR` to that folder, and run
-`scripts/daily.sh` after 19:30 IST, Monday to Friday (cron or Task Scheduler). It pulls the new bhavcopy, rebuilds the
-panel, writes today's predictions to the ledger before any outcome is known, resolves older ones, retrains monthly, and
-rebuilds `reports/today.html`, a simple one-page view for a phone (`ce page --source nse_mirror` rebuilds just the
-page). A day is predicted only once, so a retried job adds nothing twice. Or schedule
-`ce nightly --source real --download` to fetch from NSE directly. Run `ce final-check --i-understand-this-uses-the-holdout` **once**, only when you are done
-changing the system.
+**Daily run with the mirrors**: see [docs/DAILY_RUN.md](docs/DAILY_RUN.md) for the commands in order, the times and
+what each step writes. In short: clone the India bhavcopy mirror and the US stocks mirror once, set `CE_MIRROR` and
+`CE_US_MIRROR`, and run `scripts/daily.sh` each weekday morning IST. Per market it rebuilds the panel, resolves older
+predictions and ranked lists on real prices, retrains monthly (on research data only, never the locked last 12 months),
+writes the day's HIGH / LOW / NO TRADE cards and the ranked top 10 to that market's own hash-chained ledger
+(`data/ledger/ledger_<market>.jsonl`) before any outcome is known, and rebuilds `reports/today.html`, a one-page view
+for a phone with a tab per market (`ce page` rebuilds just the page, `ce paper --source <market>` prints the running
+paper scoreboard, `ce verify-ledger` checks every ledger). A day is predicted only once, so a retried job adds
+nothing twice. Or schedule `ce nightly --source real --download` to fetch from NSE directly. Run
+`ce final-check --i-understand-this-uses-the-holdout` **once**, only when you are done changing the system.
 
 Optional modules (all off by default, see `.env.example`): `CE_USE_LLM=1` with an API key, `CE_USE_KRONOS=1` with a
 Kronos clone, `CE_USE_CHRONOS=1`. Install the extras with `uv pip install -e ".[llm,foundation]"`.
@@ -504,7 +507,8 @@ src/ce/risk        position sizing and filters
 src/ce/backtest    walk-forward engine, portfolio simulation, costs, reports
 src/ce/ledger      hash-chained prediction ledger
 src/ce/learning    nightly learning loop, decay test
-src/ce/jobs        nightly job and replay
+src/ce/jobs        nightly job (per market), phone page and replay
+docs/DAILY_RUN.md  what a scheduled daily run needs
 src/ce/app         Streamlit dashboard
 config/            Nifty 100 sector map (verify against NSE's list; see config/README.md)
 tests/             leakage canary, look-ahead, labels, walk-forward, costs, ledger, risk limits, nightly loop,

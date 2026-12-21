@@ -17,11 +17,13 @@ tab_cards, tab_bt, tab_ledger = st.tabs(["Tonight's signals", "Backtests", "Ledg
 
 with tab_cards:
     cards_dir = SETTINGS.reports_dir / "cards"
-    files = sorted(cards_dir.glob("cards_*.json")) if cards_dir.exists() else []
+    # cards/<market>/cards_*.json per market (nse_mirror, world_us), cards/cards_*.json for the original layout
+    files = sorted(cards_dir.glob("**/cards_*.json"), key=lambda p: (p.stem, p.parent.name)) if cards_dir.exists() else []
     if not files:
         st.info("No cards yet. Run `ce nightly` after `ce download`.")
     else:
-        f = st.selectbox("Night", files[::-1], format_func=lambda p: p.stem.replace("cards_", ""))
+        f = st.selectbox("Night", files[::-1], format_func=lambda p: p.stem.replace("cards_", "") +
+                         ("" if p.parent == cards_dir else f" ({p.parent.name})"))
         cards = json.loads(Path(f).read_text())
         for c in cards:
             with st.expander(f"{c['symbol']}: {c['level']} · odds {c['odds']:.0%} ({c['checks_agree']}/{c['checks_active']} checks agree)", expanded=c["level"] == "HIGH"):
