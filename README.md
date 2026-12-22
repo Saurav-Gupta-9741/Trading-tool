@@ -1,5 +1,9 @@
 # Confidence Engine
 
+> **Start here: [docs/VERDICT.md](docs/VERDICT.md)** — what this tool can and cannot claim after every test so far
+> (India, US, Brazil). Short version: a disciplined, leak-checked research and paper-trading system with a small
+> ranking signal; no edge over holding the market after costs has been shown.
+
 A personal research and **paper-trading** tool for Indian large-cap stocks. Each night it scores the most liquid NSE
 stocks and writes signal cards: **HIGH / LOW / NO TRADE**, entry zone, stop, target, a 20-day price range, how long to
 hold, calibrated odds, which checks agree, and why. Every prediction is written to a tamper-evident ledger **before** the
