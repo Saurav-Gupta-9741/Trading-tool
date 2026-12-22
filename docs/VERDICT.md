@@ -60,3 +60,9 @@ Checks (`reports/compare/final_audit.json`, `scripts/final_audit.py`):
    checked once. Only that can show whether the small signal is real.
 
 Until then, treat it as a research tool, not a money-maker.
+
+**Update, 22 Dec 2026.** Each pick now has a risk plan (fixed stop and target, shares sized to your own maximum loss).
+Its target-first odds were checked on unseen years and were no better than the base rate (India Brier 0.242 vs 0.228,
+US 0.247 vs 0.234), and the page says so. The offline news layer could not be tested on unseen years with the news
+history reachable here, so it is not used (reports/news_layer_plan.md).
+
