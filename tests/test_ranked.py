@@ -219,3 +219,16 @@ def test_coverage_filter_uses_only_dates_up_to_the_decision():
     _, _, st = simulate_ranked(o, px, replace(S, rank_n=2))
     assert st["thin_dates_skipped"] == 0
     assert st["start"] == str(days[0].date())
+
+
+def test_top_pick_with_no_next_open_is_not_swapped_using_tomorrows_bar():
+    """At the decision close nobody knows that the top pick will not open tomorrow (a halt or a delisting). The
+    engine used to look at tomorrow's bar and buy the next name instead: a small look-ahead that steers the book away
+    from stocks about to halt. The unfilled slot must stay in cash until the next rebalance."""
+    px = _prices(["A", "B"])
+    px = px[~((px["symbol"] == "A") & (px["date"] == DAYS[1]))]          # A has no bar on the entry day only
+    px.loc[(px["symbol"] == "B") & (px["date"] > DAYS[1]), ["open", "high", "low", "close"]] = 120.0
+    eq, trades, st = simulate_ranked(_oos({"A": 0.05, "B": 0.0}), px, S, cost=0.0)
+    first = trades[trades["date"] == DAYS[1]]
+    assert first.empty                                                  # A cannot be bought, B was not the pick
+    assert st["total_return"] == pytest.approx(0.0, abs=1e-12)           # cash missed B's rise

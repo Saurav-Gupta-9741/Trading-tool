@@ -3,7 +3,9 @@
 Every ``every`` trading days, on decision date t, stocks in the out-of-sample rows are ranked by ``score`` (default
 the predicted forward return ``fwd_mid``). Target holdings are the top ``n``; a stock already held is kept while it
 still ranks within the top ``buffer`` x n (to cut turnover), and the remaining slots are filled from the top. Targets
-are equal weight. All trades happen at the open of t+1, so nothing known after the close of t is used.
+are equal weight. All trades happen at the open of t+1, so nothing known after the close of t is used: a target that
+has no bar at that open (halted, delisted) is not swapped for the next name; its share stays in cash until the next
+rebalance.
 
 Positions are marked to market at each close; a stock with no bar on a day keeps its last close. A held stock whose
 bars end before the data does (delisted / stopped trading) is sold at its last close and the cash waits for the next
@@ -60,6 +62,9 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
             # a holding with no bar today cannot be traded: it stays as it is, at its last price
             stuck = (~(np.isfinite(O[t]) & (O[t] > 0))) & (sh > 0)
             tgt = [j for j in tgt if not stuck[j]]
+            # a target with no bar today cannot be bought: its share waits in cash until the next rebalance (the
+            # choice was made at the last close, when nobody knew it would not open)
+            nofill = [j for j in tgt if not (np.isfinite(O[t, j]) and O[t, j] > 0)]
             Efree = E - cur[stuck].sum()
             if tgt and Efree > 0:
                 w = np.array([wmap.get(j, 1.0) for j in tgt], float)
@@ -68,10 +73,12 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
                 for _ in range(6):  # cost depends on the trades, which depend on equity after cost: fixed point
                     want[:] = 0.0
                     want[tgt] = Enet * w
+                    want[nofill] = 0.0
                     want[stuck] = cur[stuck]
                     Enet = Efree - h * np.abs(want - cur).sum()
                 want[:] = 0.0
                 want[tgt] = Enet * w
+                want[nofill] = 0.0
             want[stuck] = cur[stuck]
             d = want - cur
             moved = np.flatnonzero(np.abs(d) > 1e-9 * max(E, 1.0))
@@ -79,7 +86,7 @@ def _engine(dates, syms, O, C, last_bar, plan, capital: float, cost: float):
                 trade(t, j, d[j], px[j], "rebalance")
             tc = h * np.abs(d).sum()
             turns.append(float(0.5 * np.abs(d).sum() / E) if E > 0 else 0.0)
-            replaced.append(len(set(tgt) - held))
+            replaced.append(len(set(tgt) - set(nofill) - held))
             cash = E - want.sum() - tc
             with np.errstate(divide="ignore", invalid="ignore"):
                 sh = np.where(want > 0, want / np.where(px > 0, px, np.nan), 0.0)
@@ -244,9 +251,8 @@ def simulate_ranked(oos: pd.DataFrame, prices: pd.DataFrame, s, score: str = "fw
                 keep.add(d)
         risk_off = keep
 
-    def eligible(d):  # ranked names that can be bought at the next open
-        e = pos[d] + 1
-        return [col[sy] for sy in ranks.get(d, []) if sy in col and np.isfinite(O[e, col[sy]]) and O[e, col[sy]] > 0]
+    def eligible(d):  # ranked names, as known at the decision close (one that does not open next day stays in cash)
+        return [col[sy] for sy in ranks.get(d, []) if sy in col]
 
     def top_plan(d):
         if d in risk_off:
