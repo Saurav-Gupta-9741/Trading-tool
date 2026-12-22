@@ -165,8 +165,11 @@ def verdict(m: dict) -> tuple[str, bool]:
     as an edge (True only when both the daily picks and the top 10 list beat the index, by more than luck usually
     gives)."""
     S, R = m.get("score") or {}, m.get("rank_test") or {}
-    pf, bench = S.get("pf") or {}, m.get("bench") or "index"
-    pc, pb, rc, rb = (_num(pf.get("cagr")), _num(pf.get("bench_cagr")), _num(R.get("cagr")), _num(R.get("index_cagr")))
+    pf, bench = S.get("pf") or {}, _bench(m)
+    rb_idx = _num(R.get("index_cagr"))
+    pc, pb, rc = _num(pf.get("cagr")), _num(pf.get("bench_cagr")), _num(R.get("cagr"))
+    rb = rb_idx if rb_idx is not None else _num(R.get("basket_cagr"))
+    rdd = _num(R.get("index_max_dd")) if rb_idx is not None else _num(R.get("basket_max_dd"))
     if pc is None and rc is None:
         return ("There is no test on past prices for this market yet, so there is no evidence that it works.", False)
     picks = pc is not None and pb is not None and pc > pb
@@ -174,18 +177,26 @@ def verdict(m: dict) -> tuple[str, bool]:
     t = _num(R.get("alpha_t"))
     luck = t is None or abs(t) < 2
     if not picks and not lst:
-        return (f"So far this has not beaten simply holding the {bench}. Use it to learn, not to make money.", False)
+        return (f"So far this has not beaten simply holding {bench}. Use it to learn, not to make money.", False)
     if lst and not picks:
-        harder = (_num(R.get("max_dd")) or 0) < (_num(R.get("index_max_dd")) or 0)
+        harder = rdd is not None and (_num(R.get("max_dd")) or 0) < rdd
         tail = ("but the gap is small enough to be luck" if luck else "but past results do not promise future ones")
         tail += ", and it fell harder at its worst." if harder else "."
-        return (f"The daily picks have not beaten simply holding the {bench}. The top 10 list did better on past "
-                f"prices ({_pct(rc, 1)} a year against {_pct(rb, 1)}), {tail}"), False
+        head = ("No daily picks were tested here. " if pc is None else
+                f"The daily picks have not beaten simply holding {bench}. ")
+        return (f"{head}The top 10 list did better on past prices ({_pct(rc, 1)} a year against {_pct(rb, 1)} for "
+                f"{bench}), {tail}"), False
     if picks and not lst:
-        return (f"On past prices the daily picks did better than simply holding the {bench} ({_pct(pc, 1)} a year "
+        return (f"On past prices the daily picks did better than simply holding {bench} ({_pct(pc, 1)} a year "
                 f"against {_pct(pb, 1)}), but the top 10 list did not. Past results do not promise future ones."), False
-    return (f"On past prices both the picks and the top 10 list did better than simply holding the {bench}. Past "
+    return (f"On past prices both the picks and the top 10 list did better than simply holding {bench}. Past "
             "results do not promise future ones, and the live paper record is still short."), not luck
+
+
+def _bench(m: dict) -> str:
+    """The market's benchmark as it reads after "simply holding": "the Nifty 50", or "all stocks equally"."""
+    b = str(m.get("bench") or "index")
+    return b if b.lower().startswith(("all ", "the ")) else f"the {b}"
 
 
 def _tile(value: str, label: str, bad: bool = False) -> str:
@@ -248,7 +259,7 @@ def _picks(m: dict) -> str:
 
 
 def _score(m: dict) -> str:
-    S, R, P = m.get("score") or {}, m.get("rank_test") or {}, m.get("paper") or {}
+    S, R = m.get("score") or {}, m.get("rank_test") or {}
     bench = m.get("bench") or "index"
     text, edge = verdict(m)
     out = [f'<p class="verdict{"" if edge else " no"}">{_e(text)}</p>']
@@ -261,8 +272,11 @@ def _score(m: dict) -> str:
     if S or R:
         per = S.get("period") or [R.get("start"), R.get("end")]
         yrs = [str(x)[:4] for x in per if x]
-        out.append(f'<h3>Tested on past prices{" (" + yrs[0] + " to " + yrs[-1] + ")" if yrs else ""}, after costs</h3>'
-                   '<div class="tiles">')
+        out.append(f'<h3 class="past">{_e(PAST_LABEL)}: tested on past prices'
+                   f'{" (" + yrs[0] + " to " + yrs[-1] + ")" if yrs else ""}, after costs</h3>'
+                   + ('<p class="lead">These numbers come from a test on old prices.</p>' if m.get("historical") else
+                      '<p class="lead">These numbers come from a test on old prices, not from the live record above.</p>')
+                   + '<div class="tiles">')
         if h.get("n"):
             hit = _num(h.get("hit_rate"))
             out.append(_tile(odds_text(hit).replace("about ", "").capitalize() if hit is not None else "n/a",
@@ -277,7 +291,7 @@ def _score(m: dict) -> str:
                              f"for the {bench}", (_num(pf.get("cagr")) or 0) <= (_num(pf.get("bench_cagr")) or 0)))
         if _num(R.get("cagr")) is not None:
             out.append(_tile(_pct(R.get("cagr"), 1, True) + " a year",
-                             "the top 10 list (held 20 trading days), against "
+                             f"the {R.get('label') or 'top 10 list (held 20 trading days)'}, against "
                              + (f"{_pct(R.get('index_cagr'), 1, True)} a year for the {bench}"
                                 if _num(R.get("index_cagr")) is not None else
                                 f"{_pct(R.get('basket_cagr'), 1, True)} a year for all stocks equally"),
@@ -287,13 +301,22 @@ def _score(m: dict) -> str:
         if dds:
             worst = min(dds)
             idx = _num(pf.get("bench_max_dd")) if worst[1].startswith("following") else _num(R.get("index_max_dd"))
+            who = bench
+            if idx is None and not worst[1].startswith("following") and _num(R.get("basket_max_dd")) is not None:
+                idx, who = _num(R.get("basket_max_dd")), "all stocks equally"
             out.append(_tile(_pct(worst[0], 0), f"worst fall from a peak, {worst[1]}"
-                             + (f" ({bench}: {_pct(idx, 0)})" if idx is not None else ""),
+                             + (f" ({who}: {_pct(idx, 0)})" if idx is not None else ""),
                              idx is not None and worst[0] < idx))
         ntr = _num(pf.get("trades")) or _num(R.get("trades"))
         if ntr:
             out.append(_tile(f"{int(ntr):,}", "paper trades in the test"))
         out.append("</div>")
+    return "".join(out)
+
+
+def _cards_paper_text(m: dict) -> str:
+    """The daily cards' own paper trades (HIGH and LOW), one plain line for Details."""
+    P = m.get("paper") or {}
     T = P.get("trades") or {}
     if P:
         if T.get("resolved"):
@@ -311,8 +334,7 @@ def _score(m: dict) -> str:
                     "Skip picks are only scored as a yardstick. It takes a few hundred finished trades to judge the tool.")
     else:
         live = "No live paper record for this market yet."
-    out.append(f'<h3>Live paper record</h3><p>{_e(live)}</p>')
-    return "".join(out)
+    return live
 
 
 def _more(m: dict) -> str:
@@ -359,6 +381,7 @@ def _more(m: dict) -> str:
         li.append("Overall pass mark: " + ("passed (still paper only)." if S.get("gate_pass") else "not passed. Keep paper trading."))
     T, Kr = P.get("trades") or {}, P.get("ranked") or {}
     if P:
+        li.append("Daily picks (Strong and Watch cards) as paper trades: " + _cards_paper_text(m))
         li.append(f"Ledger: {_e(P.get('predictions') or 0)} signals logged; {_e(T.get('resolved') or 0)} paper trades "
                   f"finished, {_e(T.get('open') or 0)} open; top 10 lists finished {_e(Kr.get('resolved') or 0)} of "
                   f"{_e(Kr.get('logged') or 0)}" + (f", average {_pct(Kr.get('avg_excess'), 1, True)} against all stocks"
@@ -384,7 +407,71 @@ def _more(m: dict) -> str:
     return f'<details class="more"><summary>Details for experienced users</summary>{"".join(parts)}</details>'
 
 
+PAST_LABEL = "Past test, not live"
+LIVE_LABEL = "Live record"
+
+
+def _live(m: dict) -> str:
+    """The live forward record of the daily top 10 lists, from the ledger only. Never mixed with past-test numbers."""
+    L, bench = m.get("live") or {}, _bench(m)
+    out = [f'<section class="live" aria-label="{_e(LIVE_LABEL)}"><h3>{_e(LIVE_LABEL)} (logged before the results were '
+           'known, not a past test)</h3>']
+    if not L.get("lists_logged"):
+        out.append("<p>Nothing has been logged for this market yet. The live record starts with the first daily "
+                   "run.</p><p class=\"early\">Too early to judge: no pick has closed yet.</p></section>")
+        return "".join(out)
+    hold, nl = L.get("hold_days") or 20, L.get("lists_logged")
+    out.append(f"<p>Every daily run logs its top 10 list, to hold for {_e(hold)} trading days. Logging started "
+               f"{_e(_day(L.get('since')))}: {_e(L.get('picks_logged'))} picks in {_e(nl)} list{'' if nl == 1 else 's'}, "
+               f"<b>{_e(L.get('picks_closed') or 0)} closed</b> and <b>{_e(L.get('picks_open') or 0)} still open</b>.</p>")
+    hit, avg = _num(L.get("hit_rate")), _num(L.get("avg_ret_net"))
+    top, idx = _num(L.get("avg_top_ret_vs_index")), _num(L.get("avg_index_ret"))
+    tiles = [_tile(f"{L.get('picks_closed') or 0} / {L.get('picks_open') or 0}", "picks closed / still open")]
+    if L.get("picks_scored"):
+        tiles.append(_tile(odds_text(hit).replace("about ", "").capitalize() if hit is not None else "n/a",
+                           "closed picks that made money after costs", hit is not None and hit < 0.5))
+        tiles.append(_tile(_pct(avg, 2, True) if avg is not None else "n/a",
+                           "average result per closed pick, after costs", avg is not None and avg <= 0))
+        if top is not None and idx is not None:
+            nv = L.get("lists_vs_index")
+            tiles.append(_tile(f"{_pct(top, 1, True)} vs {_pct(idx, 1, True)}",
+                               f"top 10 list against {bench}, average per closed list ({nv} list"
+                               f"{'' if nv == 1 else 's'}, {hold} trading days each)", top <= idx))
+        else:
+            tiles.append(_tile("n/a", f"top 10 list against {bench}: no index prices for the closed lists"))
+    out.append('<div class="tiles">' + "".join(tiles) + "</div>")
+    n = int(L.get("picks_scored") or 0)
+    if n == 0:
+        due = L.get("first_due")
+        out.append('<p class="early">Too early to judge: no pick has closed yet'
+                   + (f"; the first list closes around {_e(_day(due))}" if due else "") + ".</p>")
+    elif L.get("too_early"):
+        out.append(f'<p class="early">Too early to judge: only {n} picks have closed. About {L.get("min_closed") or 30} '
+                   "are needed before these numbers mean much, and a few hundred to judge the tool.</p>")
+    else:
+        out.append(f"<p>{n} picks have closed. Daily lists overlap, so they are not independent; treat this as a "
+                   "first look, not proof.</p>")
+    if L.get("left_out_for_data_holes"):
+        out.append(f"<p>{_e(L['left_out_for_data_holes'])} closed lists are left out of the averages because the "
+                   "price data had a hole during their hold.</p>")
+    return "".join(out) + "</section>"
+
+
+def _historical_panel(i: int, m: dict) -> str:
+    """A market with past prices only (Brazil): marked historical, no picks, only the past test."""
+    name = m.get("name") or m.get("key") or "Market"
+    end = m.get("prices_end")
+    line = (f"{name}: historical only. Prices end {_day(end)}." if end else f"{name}: historical only.")
+    head = f'<p class="headline">{_e(m["headline"])}</p>' if m.get("headline") else ""
+    return (f'<section class="panel" id="p{i}" aria-label="{_e(name)}"><p class="dateline">{_e(line)}</p>{head}'
+            '<p class="stale">Historical only: this market\'s prices end years ago, so there are no live picks and no '
+            "live record here. It is shown only as a past test on a market the model never saw while it was being "
+            f"built.</p><h2>How it has done</h2>{_score(m)}{_more(m)}</section>")
+
+
 def _panel(i: int, m: dict, built: str) -> str:
+    if m.get("historical"):
+        return _historical_panel(i, m)
     age = stale_days(m.get("as_of"), built)
     name = m.get("name") or m.get("key") or "Market"
     if m.get("as_of"):
@@ -395,16 +482,19 @@ def _panel(i: int, m: dict, built: str) -> str:
     if age is not None and age > STALE_DAYS:
         stale = (f'<p class="stale">These prices are {age} days old (page made {_e(_day(built))}). Do not use these '
                  "levels today: the next open has passed. Update the data first.</p>")
-    return (f'<section class="panel" id="p{i}" aria-label="{_e(name)}"><p class="dateline">{_e(line)}</p>{stale}'
-            f'<h2>Today\'s picks</h2>{_picks(m)}<h2>How it has done</h2>{_score(m)}{_more(m)}</section>')
+    head = f'<p class="headline">{_e(m["headline"])}</p>' if m.get("headline") else ""
+    return (f'<section class="panel" id="p{i}" aria-label="{_e(name)}"><p class="dateline">{_e(line)}</p>{head}'
+            f'{_live(m)}{stale}<h2>Today\'s picks</h2>{_picks(m)}<h2>How it has done</h2>{_score(m)}{_more(m)}'
+            '</section>')
 
 
-HOW_TO = ["Pick a market: India or US.",
+HOW_TO = ["Pick a market tab: India or US. Brazil is a past test only, with no live picks.",
           "Check the date line. If it says the prices are old, ignore the levels.",
           "Look only at Strong picks. Watch means wait; Skip means leave it.",
           ("Paper trade only: enter if the next open is inside the entry zone, then exit at the stop or the target, "
            "whichever comes first (or after 20 trading days)."),
-          "Read \"How it has done\" before you trust any of it."]
+          "Read the live record at the top first. Until about 30 picks have closed it is too early to judge.",
+          "Past test numbers are marked \"Past test, not live\". Read them before you trust any of it."]
 
 
 def render(data: dict) -> str:
@@ -501,6 +591,10 @@ details ul{padding-left:20px;font-size:14px;margin:4px 0}
 .tile{background:var(--soft);padding:10px 12px;border-radius:8px}
 .tile b{display:block;font-size:24px;line-height:1.15}.tile span{font-size:14px;color:var(--mut)}
 .tile.bad b{color:var(--bad)}
+.headline{font-size:17px;font-weight:600;border-left:5px solid var(--bad);padding:6px 12px;background:var(--soft)}
+.live{border:2px solid var(--ink);border-radius:10px;padding:4px 12px 10px;margin:12px 0}
+.live h3{margin-top:8px}.early{font-weight:700;color:var(--bad)}
+h3.past{border-top:1px dashed var(--line);padding-top:10px}
 .more{border-top:1px solid var(--line);margin-top:22px;padding-top:6px}
 .tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:600}

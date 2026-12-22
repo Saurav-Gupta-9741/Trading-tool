@@ -47,11 +47,26 @@ def card_text(c: dict) -> str:
             + f"\n{DISCLAIMER}\n")
 
 
+# The one-sentence honest headline per market, taken from the current results in README.md and
+# reports/monthly_rank_plan.md (past tests after 0.4% round-trip costs). Update it when those results change.
+HEADLINE_INDIA = ("In past tests (2015 to 2025) this has not beaten simply holding the Nifty 50 after costs, by more "
+                  "than luck alone could give.")
 MARKETS = {  # how the page names each data source; anything else is shown by its source name
-    "real": {"name": "India (NSE)", "currency": "₹", "locale": "en-IN", "bench": "Nifty 50"},
-    "nse_mirror": {"name": "India (NSE)", "currency": "₹", "locale": "en-IN", "bench": "Nifty 50"},
-    "world_us": {"name": "United States", "currency": "$", "locale": "en-US", "bench": "US top-500 equal-weight index"},
+    "real": {"name": "India (NSE)", "currency": "₹", "locale": "en-IN", "bench": "Nifty 50",
+             "headline": HEADLINE_INDIA},
+    "nse_mirror": {"name": "India (NSE)", "currency": "₹", "locale": "en-IN", "bench": "Nifty 50",
+                   "headline": HEADLINE_INDIA},
+    "world_us": {"name": "United States", "currency": "$", "locale": "en-US", "bench": "US top-500 equal-weight index",
+                 "headline": ("In past tests (2015 to 2025) on the stocks that were really in the S&P 500 at the time, "
+                              "the top 10 list did not beat simply holding those same stocks equally after costs, "
+                              "and the daily picks lost money.")},
+    "world_br": {"name": "Brazil (historical)", "currency": "R$", "locale": "en-US", "bench": "all stocks equally",
+                 "historical": True, "past_test": "compare/mr_br2.json",
+                 "headline": ("In a past test on 2005 to 2019 prices the top 10 list was only slightly ahead of simply "
+                              "holding all stocks equally after costs, a gap luck alone can explain.")},
 }
+LIVE_MARKETS = ("nse_mirror", "world_us")          # the markets `ce daily` runs every day
+HISTORICAL_MARKETS = ("world_br",)                 # past prices only: shown on the page, never given live picks
 
 
 def recent_gaps(dates, sessions: int = 60, min_missing: int = 3) -> list[dict]:
@@ -74,7 +89,9 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
     if lm is None or loop.retrain_due(ledger, as_of):
         lm = loop.train_live(panel, s, ledger, prices, reason="monthly" if lm else "first", as_of=as_of)
     n_res = loop.resolve(ledger, prices, s)
-    n_rank_res = loop.resolve_rankings(ledger, prices, s)
+    index = data.get("index")
+    index = index[pd.to_datetime(index["date"]) <= as_of] if index is not None and len(index) else None
+    n_rank_res = loop.resolve_rankings(ledger, prices, s, index)
     drops = loop.apply_decay(ledger, lm, str(as_of.date()))
     n_pm = loop.postmortems(ledger, s.use_llm)
     day = str(as_of.date())
@@ -177,8 +194,46 @@ def market_payload(s: Settings, source: str, as_of: pd.Timestamp | None = None, 
     last_rc = pd.to_datetime(rc["date"]).max() if rc is not None and len(rc) else None
     out["results_calendar_to"] = None if last_rc is None or pd.isna(last_rc) else str(last_rc.date())
     out.update({"key": source, **MARKETS.get(source, {"name": source, "currency": "", "locale": "en-US", "bench": "index"}),
-                "ranked": ranked, "paper": paper, "rank_test": _rank_test(rep)})
+                "ranked": ranked, "paper": paper, "rank_test": _rank_test(rep),
+                "live": live_from_ledger(s)})
     return out
+
+
+def live_from_ledger(s: Settings) -> dict | None:
+    """The live forward record of the ranked lists, read from the market's ledger (None if it has no ledger yet)."""
+    if not s.ledger_path.exists():
+        return None
+    return loop.live_record(Ledger(s.ledger_path), s)
+
+
+def historical_payload(s: Settings, source: str) -> dict:
+    """A market with past prices only (Brazil): no cards, no live record, only the past test, clearly marked."""
+    from ce.app import simple_page
+
+    out = simple_page.payload([], None, None, "", "")
+    out.update({"key": source, **MARKETS.get(source, {"name": source, "currency": "", "locale": "en-US",
+                                                      "bench": "index"}),
+                "historical": True, "ranked": None, "paper": None, "live": None,
+                "rank_test": _monthly_rank_test(s.reports_dir / str(MARKETS.get(source, {}).get("past_test") or "-"))})
+    sp = s.data_dir / "clean" / source / "prices.parquet"
+    if sp.exists():
+        out["prices_end"] = str(pd.read_parquet(sp, columns=["date"])["date"].max().date())
+    return out
+
+
+def _monthly_rank_test(path: Path) -> dict | None:
+    """The pre-declared monthly rank test (reports/compare/mr_*.json) at 0.4% costs, in the page's rank_test shape."""
+    if not path.exists():
+        return None
+    rep = json.loads(path.read_text())
+    m = (((rep.get("books") or {}).get("cost_0.004")) or {}).get("model") or {}
+    if m.get("cagr") is None:
+        return None
+    vb = m.get("vs_basket") or {}
+    return {"start": m.get("start"), "end": m.get("end"), "cagr": m.get("cagr"), "max_dd": m.get("max_dd"),
+            "basket_cagr": m.get("basket_cagr"), "basket_max_dd": m.get("basket_max_dd"), "t": vb.get("t"),
+            "vs_basket_cagr": vb.get("cagr"), "index_cagr": None, "index_max_dd": None, "alpha_t": vb.get("t"),
+            "trades": None, "label": "monthly top 10 (rank model)"}
 
 
 def _rank_test(rep: dict | None) -> dict | None:
@@ -198,8 +253,8 @@ def page_sources(s: Settings) -> list[str]:
     """Markets with cards on disk: cards/<source>/ folders, plus the original single-market cards/ folder as "real"."""
     root = s.reports_dir / "cards"
     found = sorted(p.name for p in root.iterdir() if p.is_dir() and any(p.glob("cards_*.json"))) if root.exists() else []
-    if root.exists() and any(root.glob("cards_*.json")):
-        found.insert(0, "real")
+    if root.exists() and any(root.glob("cards_*.json")) and "nse_mirror" not in found:
+        found.insert(0, "real")     # the original India folder; once nse_mirror runs it replaces it (no second tab)
     return found
 
 
@@ -213,8 +268,10 @@ def write_page(s: Settings, source: str | list | None = None, as_of: pd.Timestam
     srcs = first + [x for x in page_sources(s) if x not in first]
     if isinstance(source, str):  # a nightly run: keep the usual order (India, then US) on every page
         srcs = sorted(srcs, key=lambda x: (list(MARKETS).index(x) if x in MARKETS else len(MARKETS), x))
-    srcs = srcs or ["real"]
+    srcs = [x for x in srcs if x not in HISTORICAL_MARKETS] or ["real"]
     mk = [market_payload(s, x, as_of if x == source else None, data if x == source else None) for x in srcs]
+    mk += [historical_payload(s, x) for x in HISTORICAL_MARKETS
+           if (s.reports_dir / str(MARKETS[x].get("past_test") or "-")).exists() or (s.data_dir / "clean" / x).exists()]
     return simple_page.write(simple_page.page(mk), s.reports_dir / "today.html")
 
 
@@ -241,6 +298,64 @@ def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False
         if not v.ok:
             raise RuntimeError(f"ledger verification failed at line {v.bad_line}: {v.reason}")
         return summary
+
+
+def update_data(source: str) -> str:
+    """Refresh one live market's clean data from its local mirror clone, if the mirror is set in the environment:
+    CE_MIRROR (India, a clone of nse-data-bank) or CE_US_MIRROR (US, a clone of us_stocks; CE_US_EARNINGS_DB optional).
+    Without it the data already in data/clean/<source> is used. Returns what was done, in plain words."""
+    import subprocess
+
+    env = {"nse_mirror": "CE_MIRROR", "world_us": "CE_US_MIRROR"}.get(source)
+    folder = os.environ.get(env or "", "")
+    if not folder:
+        return f"{env or source} not set: using the data already on disk"
+    subprocess.run(["git", "-C", folder, "pull", "--ff-only", "--quiet"], check=True)
+    if source == "nse_mirror":
+        from ce.data import bhav_mirror
+
+        d = bhav_mirror.build(Path(folder) / "data", start="2010-01-01", top=150)
+        d.pop("_info", None)
+        store.save(d, "nse_mirror")
+    else:
+        from ce.data import world
+
+        world.main([folder, "--source", source, "--top", "500"])
+        if os.environ.get("CE_US_EARNINGS_DB"):
+            from ce.data import earnings_dates
+
+            earnings_dates.main([os.environ["CE_US_EARNINGS_DB"], source])
+    return f"pulled {folder} and rebuilt data/clean/{source}"
+
+
+def daily(s: Settings = SETTINGS, markets=LIVE_MARKETS, update: bool = True) -> dict:
+    """The whole daily run in one call (`ce daily`, scripts/daily.sh): for each live market, refresh its data (when
+    its mirror is set), run the nightly job, then rebuild reports/today.html with every market and check every
+    ledger. A market that fails does not stop the others; ``ok`` is False if any failed or a ledger is broken."""
+    out, ok = {"markets": {}}, True
+    for src in markets:
+        r: dict = {}
+        try:
+            if not (s.data_dir / "clean" / src / "prices.parquet").exists() and not (
+                    update and os.environ.get({"nse_mirror": "CE_MIRROR", "world_us": "CE_US_MIRROR"}.get(src, "-"))):
+                r = {"skipped": f"no data in {s.data_dir / 'clean' / src} and no mirror set"}
+            else:
+                r["data"] = update_data(src) if update else "not updated (--no-update)"
+                r.update(nightly(src, s))
+        except Exception as e:      # keep going: one market's failure must not block the other's run
+            log.exception("daily run failed for %s", src)
+            r["error"] = f"{type(e).__name__}: {e}"
+            ok = False
+        out["markets"][src] = r
+    out["page"] = str(write_page(s))
+    lp = s.ledger_path
+    ledgers = {}
+    for f in sorted(lp.parent.glob(f"{lp.stem}*{lp.suffix}")):
+        v = Ledger(f).verify()
+        ledgers[f.name] = v.ok
+        ok &= v.ok
+    out["ledgers_ok"], out["ok"] = ledgers, ok
+    return out
 
 
 def replay(data: dict, s: Settings, days: int, end: pd.Timestamp | None = None) -> list[dict]:

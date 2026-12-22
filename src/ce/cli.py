@@ -42,6 +42,10 @@ def main(argv=None):
     n = sub.add_parser("nightly", help="nightly run: resolve, learn, predict, log")
     n.add_argument("--source", default="real")
     n.add_argument("--download", action="store_true")
+    dy = sub.add_parser("daily", help="the whole daily run: refresh data (if mirrors are set), run India and US, "
+                                      "rebuild reports/today.html, check the ledgers")
+    dy.add_argument("--no-update", action="store_true", help="use the data already on disk (no mirror pull)")
+    dy.add_argument("--markets", nargs="*", default=None, help="default: nse_mirror world_us")
     pg = sub.add_parser("page", help="rebuild the simple phone page reports/today.html (one tab per market with cards)")
     pg.add_argument("--source", default=None, help="market to show first (default: every market with cards on disk)")
     vl = sub.add_parser("verify-ledger", help="check the hash chain of every ledger file (or one market's)")
@@ -113,6 +117,13 @@ def main(argv=None):
         from ce.jobs.nightly import nightly
 
         print(json.dumps(nightly(a.source, s, a.download), indent=1, default=str))
+    elif a.cmd == "daily":
+        from ce.jobs.nightly import LIVE_MARKETS, daily
+
+        res = daily(s, tuple(a.markets or LIVE_MARKETS), update=not a.no_update)
+        print(json.dumps(res, indent=1, default=str))
+        print(f"Page: {res['page']}")
+        sys.exit(0 if res["ok"] else 1)
     elif a.cmd == "page":
         from ce.jobs.nightly import write_page
 
