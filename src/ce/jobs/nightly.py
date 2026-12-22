@@ -14,6 +14,7 @@ from ce.backtest.engine import build_panel
 from ce.config import DISCLAIMER, SETTINGS, Settings
 from ce.data import store
 from ce.learning import loop
+from ce.risk import plan as risk_plan
 from ce.ledger.ledger import Ledger
 
 log = logging.getLogger(__name__)
@@ -128,7 +129,7 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
                "ranked_top": [r["symbol"] for r in ranked["top"]] if ranked else []}
     if out_dir is not None and len(cards):
         out_dir.mkdir(parents=True, exist_ok=True)
-        recs = cards.to_dict("records")
+        recs = risk_plan.add_path_odds(cards.to_dict("records"), prices, s)
         (out_dir / f"cards_{as_of.date()}.json").write_text(json.dumps(recs, indent=1, default=str))
         shown = [c for c in recs if c["level"] != "NO TRADE"]
         (out_dir / f"cards_{as_of.date()}.txt").write_text("\n".join(card_text(c) for c in shown) or "No HIGH or LOW signals today.\n")
@@ -181,7 +182,14 @@ def market_payload(s: Settings, source: str, as_of: pd.Timestamp | None = None, 
     if trained:
         note = (f"The model has learned from data up to {trained}; "
                 "the latest 12 months are kept back for one final honest check.")
+    if cards and any(not c.get("path_odds") for c in cards):   # older cards: simulate from prices up to their day
+        pp = s.data_dir / "clean" / source / "prices.parquet"
+        px = data["prices"] if data is not None else (
+            pd.read_parquet(pp, filters=[("symbol", "in", sorted({c["symbol"] for c in cards}))]) if pp.exists() else None)
+        cards = risk_plan.add_path_odds(cards, px, s)
     out = simple_page.payload(cards, rep, day, src, note)
+    out["risk"] = risk_plan.load_risk(source, s=s).as_dict()
+    out["path_check"] = (risk_plan.load_calibration(s).get("markets") or {}).get(source)
     cdir_clean = s.data_dir / "clean" / source
     if data is not None:
         dates, rc = data["prices"]["date"], data.get("results_calendar")
@@ -259,7 +267,7 @@ def page_sources(s: Settings) -> list[str]:
 
 
 def write_page(s: Settings, source: str | list | None = None, as_of: pd.Timestamp | None = None,
-               data: dict | None = None) -> Path:
+               data: dict | None = None, out: Path | None = None) -> Path:
     """Rebuild the simple phone page (reports/today.html) with one tab per market. ``source`` None = every market
     with cards on disk; the market named first (or the one just run) is shown first."""
     from ce.app import simple_page
@@ -272,7 +280,7 @@ def write_page(s: Settings, source: str | list | None = None, as_of: pd.Timestam
     mk = [market_payload(s, x, as_of if x == source else None, data if x == source else None) for x in srcs]
     mk += [historical_payload(s, x) for x in HISTORICAL_MARKETS
            if (s.reports_dir / str(MARKETS[x].get("past_test") or "-")).exists() or (s.data_dir / "clean" / x).exists()]
-    return simple_page.write(simple_page.page(mk), s.reports_dir / "today.html")
+    return simple_page.write(simple_page.page(mk), out or s.reports_dir / "today.html")
 
 
 def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False) -> dict:

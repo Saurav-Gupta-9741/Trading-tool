@@ -13,3 +13,4 @@ reports/dashboard/*.csv
 logs/
 exports/
 logs/
+config/risk.toml

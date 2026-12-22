@@ -22,6 +22,39 @@ only: there is no broker code and no real money anywhere in this project.
    about 30 picks have closed), then today's picks, then the **Past test, not live** numbers. Brazil is a past test
    only (its prices end in December 2020) and never gets live picks.
 
+## Your risk plan: account size and maximum loss per trade
+
+Every pick card on the page has a risk plan: the stop and target fixed before entry, simulated odds of target first /
+stop first / neither within 20 trading days (with one line on how well those odds matched real results in past
+tests), and, once you set two values, how many shares keep a stop-out within your own limit. Both are unset by
+default; until then the card says "Set your account size and maximum loss per trade to see how many shares".
+
+* `account_size`: the money in your paper account, in that market's own currency (rupees for India, dollars for the US).
+* `max_loss_per_trade`: the most one stop-out may lose, as an amount (`"500"`) or a share of the account (`"1%"`).
+
+Set them once in a file (amounts differ by currency, so set them per market):
+
+```bash
+cp config/risk.example.toml config/risk.toml     # then edit config/risk.toml (it is not committed)
+```
+
+```toml
+[nse_mirror]                 # India, rupees
+account_size = 500000
+max_loss_per_trade = "1%"
+[world_us]                   # US, dollars
+account_size = 10000
+max_loss_per_trade = "1%"
+```
+
+Or for one run: `ce daily --account-size 10000 --max-loss 1%` (also on `ce page`; the flags apply to every market and
+win over the file). `CE_RISK_FILE` points to another file. The share count is rounded down, includes 0.3% round-trip
+costs (`risk_cost_round_trip` in `src/ce/config.py`) and is sized at the top of the entry zone, the worst entry the
+paper rules allow. A card is flagged "Too big" when even 1 share would lose more than your limit or cost more than
+your account; when the account, not the loss limit, sets the size, the card says so. The odds check is in
+`reports/risk_calibration.json`, made by `python scripts/risk_check.py --oos-dir <folder with r6_*_oos.parquet>`.
+Paper trading only.
+
 ## One-time setup
 
 ```bash

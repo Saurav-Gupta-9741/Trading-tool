@@ -18,6 +18,7 @@ import numpy as np
 import pandas as pd
 
 from ce.config import DISCLAIMER
+from ce.risk import plan as risk_plan
 
 
 def _num(x):
@@ -63,7 +64,8 @@ def payload(cards: pd.DataFrame | list | None, rep: dict | None, as_of: str | No
     if isinstance(cards, pd.DataFrame):
         cards = cards.to_dict("records")
     keep = ("symbol", "level", "odds", "entry_zone", "stop", "target", "holding_days", "why", "checks_agree",
-            "checks_active", "results_due_soon", "vix_pause", "close", "range_20d_80pct", "model_trained_until")
+            "checks_active", "results_due_soon", "vix_pause", "close", "range_20d_80pct", "model_trained_until",
+            "path_odds", "atr", "decision_date")
     order = {"HIGH": 0, "LOW": 1, "NO TRADE": 2}
     cs = [{k: c.get(k) for k in keep} for c in (cards or [])]
     cs.sort(key=lambda c: (order.get(c.get("level"), 3), -(c.get("odds") or 0)))
@@ -237,8 +239,62 @@ def _pick(i: int, c: dict, m: dict) -> str:
             f'<div><span>Stop (exit if it falls here)</span><b>{_e(money(c.get("stop")))}</b></div>'
             f'<div><span>Target (exit if it rises here)</span><b>{_e(money(c.get("target")))}</b></div></div>'
             f'<p class="why">{_e(plain_reason(c.get("why")))}</p>'
-            + "".join(f'<p class="flag">{_e(f)}</p>' for f in flags)
+            + "".join(f'<p class="flag">{_e(f)}</p>' for f in flags) + _risk_plan(c, m)
             + f'<details><summary>Details</summary><ul>{"".join(det)}</ul></details></article>')
+
+
+def _risk_plan(c: dict, m: dict) -> str:
+    """The card's plain risk plan: fixed exits, the share count within the user's own loss limit (or how to set it),
+    and the simulated odds with how reliable they were in past tests."""
+    cur, loc = m.get("currency") or "", m.get("locale") or "en-US"
+    money = lambda x: _money(x, cur, loc)
+    r = risk_plan.as_settings(m.get("risk"))
+    pl = risk_plan.plan_for_card(c, r)
+    lab = plain_label(c.get("level"))
+    out = [f'<div class="plan"><h4>Risk plan</h4><p>Exits fixed now, before any entry: stop {_e(money(pl["stop"]))}, '
+           f'target {_e(money(pl["target"]))}, or the close after 20 trading days, whichever comes first.</p>']
+    z = pl["size"]
+    st = z.get("status")
+    if lab == "Skip":
+        out.append("<p>Skip: no trade, so no share count.</p>")
+    elif st == "unset":
+        out.append(f'<p class="set">{_e(risk_plan.UNSET_MSG)}</p>')
+    elif st in ("ok", "capped"):
+        out.append(f'<p class="size"><b>Paper size: at most {z["shares"]:,} share{"" if z["shares"] == 1 else "s"}</b> '
+                   f'(about {_e(money(z["position"]))}, {_e(_pct(z["position_share"], 0))} of your account). If the stop '
+                   f'is hit you lose about {_e(money(z["at_risk"]))} including costs; your limit is '
+                   f'{_e(money(r.max_loss))}. Sized at the top of the entry zone.</p>')
+        if st == "capped":
+            out.append('<p class="flag">Your account size, not your loss limit, sets this number.</p>')
+    elif st == "blocked_loss":
+        out.append(f'<p class="flag">Too big for your limit: even 1 share would lose about '
+                   f'{_e(money(z["loss_per_share"]))} at the stop, more than your {_e(money(r.max_loss))}. No trade.</p>')
+    elif st == "blocked_account":
+        out.append(f'<p class="flag">Too big for your account: 1 share costs about {_e(money(z["cost_per_share"]))}, '
+                   f'more than your account size of {_e(money(r.account_size))}. No trade.</p>')
+    else:
+        out.append('<p class="flag">The levels on this card do not make sense (stop not below the entry). No trade.</p>')
+    po = c.get("path_odds") or {}
+    if _num(po.get("target_first")) is not None:
+        out.append(f'<p>Simulated price paths, next 20 trading days: target first {_e(odds_text(po["target_first"]))}, '
+                   f'stop first {_e(odds_text(po.get("stop_first")))}, neither {_e(odds_text(po.get("neither")))}.</p>'
+                   f'<p class="rel">{_e(risk_plan.reliability_line(m.get("path_check"), _num(po["target_first"])))}</p>')
+    else:
+        out.append("<p>Simulated price paths: not available for this stock (too little price history).</p>")
+    return "".join(out) + "</div>"
+
+
+def _plan_lead(m: dict) -> str:
+    """One line per market above the cards: the user's sizing settings and how reliable the path odds were."""
+    cur, loc = m.get("currency") or "", m.get("locale") or "en-US"
+    r = risk_plan.as_settings(m.get("risk"))
+    if r.ready:
+        s = (f"Share counts use your account size of {_money(r.account_size, cur, loc)} and a maximum loss of "
+             f"{_money(r.max_loss, cur, loc)} per trade ({_pct(r.max_loss / r.account_size, 1)} of the account), "
+             f"with {_pct(r.cost_round_trip, 1)} costs.")
+    else:
+        s = risk_plan.UNSET_MSG
+    return (f'<p class="lead">{_e(s)} {_e("Odds check: " + risk_plan.reliability_line(m.get("path_check")))}</p>')
 
 
 def _picks(m: dict) -> str:
@@ -254,7 +310,7 @@ def _picks(m: dict) -> str:
     else:
         line = "Nothing is worth a trade today: all are Skip. That is normal; the tool only speaks up when the odds are good."
     return (f'<p class="count"><b>{n["Strong"]}</b> Strong · <b>{n["Watch"]}</b> Watch · <b>{n["Skip"]}</b> Skip</p>'
-            f'<p class="lead">{_e(line)}</p><div class="picks">'
+            f'<p class="lead">{_e(line)}</p>{_plan_lead(m)}<div class="picks">'
             + "".join(_pick(i + 1, c, m) for i, c in enumerate(cards)) + "</div>")
 
 
@@ -493,6 +549,8 @@ HOW_TO = ["Pick a market tab: India or US. Brazil is a past test only, with no l
           "Look only at Strong picks. Watch means wait; Skip means leave it.",
           ("Paper trade only: enter if the next open is inside the entry zone, then exit at the stop or the target, "
            "whichever comes first (or after 20 trading days)."),
+          ("Each card has a risk plan: the stop and target are fixed before entry. Set your account size and "
+           "maximum loss per trade once (config/risk.toml) to see how many shares keep a stop-out within your limit."),
           "Read the live record at the top first. Until about 30 picks have closed it is too early to judge.",
           "Past test numbers are marked \"Past test, not live\". Read them before you trust any of it."]
 
@@ -522,6 +580,9 @@ def render(data: dict) -> str:
                         "the zone.")),
         ("Stop and target", ("Exit levels set from the stock's recent daily range (1 ATR below and 2 ATR above). A "
                              "win is about twice a loss, so about 1 in 3 is roughly break-even after costs.")),
+        ("Risk plan", ("The exits fixed before entry, the most shares that keep a stop-out within your own "
+                       "maximum loss (costs included, rounded down) and simulated odds of target first, stop first or "
+                       "neither within 20 trading days, with how well those odds matched real results in past tests.")),
         ("R", "A result measured in stop distances: +2R is a full win, −1R a full loss, after costs."),
         ("Top 10 list", ("A slower idea: hold the 10 best-ranked stocks in equal amounts for 20 trading days, then "
                          "rank again. No stop or target.")),
@@ -581,6 +642,8 @@ __CSS_TABS__
 .lv span{display:block;font-size:12px;color:var(--mut);line-height:1.25}
 .lv b{font-size:15px;overflow-wrap:anywhere}
 @media(max-width:420px){.lv{grid-template-columns:minmax(0,1fr)}.lv div{display:flex;justify-content:space-between;gap:8px;align-items:baseline}}
+.plan{border-top:1px dashed var(--line);margin-top:8px;padding-top:4px;font-size:14px}
+.plan h4{margin:4px 0;font-size:15px}.plan .set{font-weight:600}.plan .size{font-size:15px}.plan .rel{color:var(--mut)}
 .why{font-size:15px}.flag{color:var(--bad);font-weight:600;font-size:14px}
 details{margin-top:6px}summary{cursor:pointer;color:var(--acc);font-weight:600;min-height:32px;padding:4px 0}
 details ul{padding-left:20px;font-size:14px;margin:4px 0}

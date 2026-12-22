@@ -48,6 +48,11 @@ def main(argv=None):
     dy.add_argument("--markets", nargs="*", default=None, help="default: nse_mirror world_us")
     pg = sub.add_parser("page", help="rebuild the simple phone page reports/today.html (one tab per market with cards)")
     pg.add_argument("--source", default=None, help="market to show first (default: every market with cards on disk)")
+    for sp_ in (dy, pg):
+        sp_.add_argument("--account-size", type=float, default=None,
+                         help="money in the paper account, in each market's own currency (default: config/risk.toml)")
+        sp_.add_argument("--max-loss", default=None,
+                         help="most one stop-out may lose: an amount (500) or a share of the account (1%%)")
     vl = sub.add_parser("verify-ledger", help="check the hash chain of every ledger file (or one market's)")
     vl.add_argument("--source", default=None, help="only this market's ledger (default: all ledger*.jsonl files)")
     wk = sub.add_parser("weekly")
@@ -64,6 +69,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     s = SETTINGS
+    if getattr(a, "account_size", None) is not None or getattr(a, "max_loss", None) is not None:
+        s = replace(s, account_size=a.account_size if a.account_size is not None else s.account_size,
+                    max_loss_per_trade=a.max_loss if a.max_loss is not None else s.max_loss_per_trade)
 
     if a.cmd == "demo":
         from ce.data import store

@@ -170,6 +170,11 @@ class Settings:
                                       # beta_250, amihud_250, resmom_12_1 are computed from prices when needed)
                                       # ("" = score alone). 12-1 momentum beat score-alone in both India and the US
                                       # after costs (reports/sig_portfolio_results.md); equal weights, nothing tuned
+    # --- your own risk plan on the daily page (ce.risk.plan). Both unset by default: the page then shows the stop and
+    # target only. Set them in config/risk.toml (see docs/DAILY_RUN.md) or with `ce daily` / `ce page` flags.
+    account_size: float | None = None          # money in the paper account, in the market's own currency
+    max_loss_per_trade: str | None = None      # most one stop-out may lose: an amount ("500") or a share ("1%")
+    risk_cost_round_trip: float = 0.003        # costs counted in the share count (0.3% round trip)
     hedge_lookback: int = 250         # days of past returns used to size the market hedge in the market-neutral test
 
     # --- switches (off until keys / budget are supplied)

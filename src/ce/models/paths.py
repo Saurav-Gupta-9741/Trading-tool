@@ -72,6 +72,49 @@ def path_prob(rel, log_rel, log_ret, last_close, atr_t, horizon, target_atr, sto
     return float(np.concatenate(hits).mean()), n
 
 
+def path_outcomes(o, h, l, c, atr_t: float, horizon: int, target_atr: float, stop_atr: float,
+                  rng: np.random.Generator, n: int = 1000, lookback: int = 250) -> tuple[float, float, float]:
+    """Share of bootstrapped futures (the same sampler and barrier rules as ``path_check``) where the target is hit
+    first, the stop is hit first, or neither within ``horizon`` days. Uses only the bars passed in (up to the decision
+    day). Returns (target_first, stop_first, neither), summing to 1, or three NaNs when there is too little history."""
+    o, h, l, c = (np.asarray(x[-(lookback + 1):], float) for x in (o, h, l, c))
+    if len(c) < 60 or not np.isfinite(atr_t) or atr_t <= 0:
+        return np.nan, np.nan, np.nan
+    rel = relative_bars(o, h, l, c)
+    lr = np.log(rel[:, 3])
+    recent, longer = lr[-20:].std(), lr.std()
+    scale = float(np.clip(recent / longer, 0.5, 2.0)) if longer > 0 else 1.0
+    bars = sample_paths(rel, n, horizon, rng, vol_scale=scale, log_rel=np.log(rel))
+    entry = bars[:, 0, 0]
+    up = 1 + target_atr * (atr_t / c[-1]) / entry
+    dn = 1 - stop_atr * (atr_t / c[-1]) / entry
+    t_up, t_dn, big = _first_hits(bars, up, dn)
+    win = (t_up < t_dn) & (t_up < big)
+    loss = (t_dn <= t_up) & (t_dn < big)
+    return float(win.mean()), float(loss.mean()), float(1 - win.mean() - loss.mean())
+
+
+def _first_hits(bars, up_mult, dn_mult):
+    """Per path, the first day the upper and the lower barrier are touched (``big`` = never); a day touching both
+    counts as the stop, as in the real labels."""
+    n, H, _ = bars.shape
+    closes = np.cumprod(bars[:, :, 3], axis=1)
+    prev = np.empty((n, H))
+    prev[:, 0] = 1.0
+    prev[:, 1:] = closes[:, :-1]
+    o, h, l = bars[:, :, 0] * prev, bars[:, :, 1] * prev, bars[:, :, 2] * prev
+    entry = o[:, 0]
+    up, dn = (entry * up_mult)[:, None], (entry * dn_mult)[:, None]
+    hit_dn = l <= dn
+    hit_up = h >= up
+    hit_dn[:, 1:] |= o[:, 1:] <= dn
+    hit_up[:, 1:] |= o[:, 1:] >= up
+    rows = np.arange(n)
+    big = H + 1
+    a_dn, a_up = hit_dn.argmax(1), hit_up.argmax(1)
+    return np.where(hit_up[rows, a_up], a_up, big), np.where(hit_dn[rows, a_dn], a_dn, big), big
+
+
 def _barrier_from_entry(bars, up_mult, dn_mult):
     n, H, _ = bars.shape
     closes = np.cumprod(bars[:, :, 3], axis=1)

@@ -1,0 +1,15 @@
+# Your own risk plan for the daily page. Copy this file to config/risk.toml and fill in your numbers.
+# Amounts are in each market's own currency (rupees for India, dollars for the US), so set them per market.
+# max_loss_per_trade: the most one stop-out may lose, as an amount ("500") or a share of the account ("1%").
+# Leave a value out to keep it unset: the page then shows the stop and target only. Paper trading only.
+
+# account_size = 10000
+# max_loss_per_trade = "1%"
+
+[nse_mirror]          # India, in rupees
+# account_size = 500000
+# max_loss_per_trade = "1%"
+
+[world_us]            # US, in dollars
+# account_size = 10000
+# max_loss_per_trade = "1%"
