@@ -145,6 +145,20 @@ def test_index_holds_only_stocks_in_the_top_that_day(tmp_path):
     assert set(d["prices"]["symbol"]) == {"AAA", "BBB", "SMALL"}
     r = np.log(d["index"].set_index("date")["close"]).diff()
     c = d["prices"].pivot(index="date", columns="symbol", values="close")
-    ab = np.log(c[["AAA", "BBB"]]).diff().mean(axis=1)
+    ab = np.log1p(c[["AAA", "BBB"]].pct_change().mean(axis=1))
     sl = slice(days[70], days[140])
     assert np.allclose(r[sl], ab[sl])
+
+
+def test_index_return_is_mean_of_simple_returns():
+    """An equal-weight index rebalanced daily earns the average of the stocks' simple returns. The average of log
+    returns is lower by about half the cross-sectional variance (several points a year), which flattered every
+    "vs index" figure for markets whose index the engine builds itself (US, Brazil)."""
+    days = pd.bdate_range("2021-01-04", periods=2)
+    p = pd.DataFrame({"date": list(days) * 2, "symbol": ["A", "A", "B", "B"],
+                      "open": [10, 11.0, 10, 9.0], "close": [10, 11.0, 10, 9.0]})   # +10% and -10%: average 0
+    idx = world.ew_index(p, base=100.0)
+    assert np.isclose(idx["close"].iloc[1], 100.0)
+    assert np.isclose(idx["open"].iloc[1], 100.0)
+    meta = pd.DataFrame({"symbol": ["A", "B"], "sector": ["S", "S"]})
+    assert np.isclose(world.sector_series(p, meta)["S"].iloc[1], 1000.0)

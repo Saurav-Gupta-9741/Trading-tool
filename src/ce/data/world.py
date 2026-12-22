@@ -16,9 +16,9 @@ What is built:
   outside India). Rows with bad dates, missing or non-positive prices, negative volume or high/low that do not contain
   open/close are dropped (tiny float rounding is repaired instead).
 * index: an equal-weight index of the kept stocks that ranked in the trailing top-N by traded value that day
-  (``index_members``; sectors likewise). Day t's return is the mean of the stocks' close-to-close log
+  (``index_members``; sectors likewise). Day t's return is the mean of the stocks' close-to-close simple
   returns from day t-1 to day t (stocks that traded on both days only), so it uses same-day data and nothing later.
-  open = yesterday's index close times the mean overnight (close t-1 to open t) return.
+  open = yesterday's index close times the mean overnight (close t-1 to open t) simple return.
 * macro: vix = 20-day realised volatility of that index, annualised in % (a proxy, not a real VIX); usdinr and crude
   are NaN.
 * sectors: equal-weight sector indices built the same way; meta: symbol, sector (+ country when the list has it).
@@ -123,6 +123,12 @@ def read_sector_lists(paths: list[Path]) -> pd.DataFrame:
     return m.reset_index(drop=True)
 
 
+def _ew_log_return(logret: pd.DataFrame) -> pd.Series:
+    """Log return of an equal-weight basket rebalanced each day: log of the average simple return. (The average of
+    the log returns is lower by about half the cross-sectional variance, several points a year.)"""
+    return np.log1p(np.expm1(logret).mean(axis=1))
+
+
 def ew_index(prices: pd.DataFrame, base: float = 1000.0, min_stocks: int = 1) -> pd.DataFrame:
     """Equal-weight index (date, open, close, n). Day t uses only closes/opens of day t and day t-1 (the previous
     date in the panel's own calendar); a stock missing on either day is left out of that day's average."""
@@ -132,8 +138,8 @@ def ew_index(prices: pd.DataFrame, base: float = 1000.0, min_stocks: int = 1) ->
     r = lc.diff().clip(-RET_CLIP, RET_CLIP)
     ov = (np.log(o) - lc.shift(1)).clip(-RET_CLIP, RET_CLIP)
     n = r.notna().sum(axis=1)
-    rm = r.mean(axis=1).where(n >= min_stocks, 0.0).fillna(0.0)
-    om = ov.mean(axis=1).where(n >= min_stocks, 0.0).fillna(0.0)
+    rm = _ew_log_return(r).where(n >= min_stocks, 0.0).fillna(0.0)
+    om = _ew_log_return(ov).where(n >= min_stocks, 0.0).fillna(0.0)
     close = base * np.exp(rm.cumsum())
     open_ = close.shift(1).fillna(base) * np.exp(om)
     return pd.DataFrame({"date": c.index, "open": open_.to_numpy(), "close": close.to_numpy(),
@@ -148,7 +154,7 @@ def sector_series(prices: pd.DataFrame, meta: pd.DataFrame, base: float = 1000.0
     out = {}
     for s, g in p.groupby("sector"):
         c = g.pivot(index="date", columns="symbol", values="close").reindex(days)
-        r = np.log(c).diff().clip(-RET_CLIP, RET_CLIP).mean(axis=1).fillna(0.0)
+        r = _ew_log_return(np.log(c).diff().clip(-RET_CLIP, RET_CLIP)).fillna(0.0)
         out[s] = base * np.exp(r.cumsum())
     return pd.DataFrame(out, index=days).reset_index()
 

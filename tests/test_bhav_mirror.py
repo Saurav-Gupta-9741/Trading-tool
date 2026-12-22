@@ -67,8 +67,8 @@ def test_sector_series_equal_weight_no_lookahead():
     meta = pd.DataFrame({"symbol": ["X", "Y"], "sector": ["IT", "IT"]})
     out = bm.sector_series(prices, meta).set_index("date")["IT"]
     assert out.iloc[0] == 1000
-    # day 2: X +10%, Y 0% -> equal-weight log return
-    assert abs(np.log(out.iloc[1] / out.iloc[0]) - np.log(1.1) / 2) < 1e-9
+    # day 2: X +10%, Y 0% -> an equal-weight basket gains 5% (the average simple return)
+    assert abs(out.iloc[1] / out.iloc[0] - 1.05) < 1e-9
     # changing a later price does not move earlier values
     prices.loc[prices.index[-1], "close"] = 999
     out2 = bm.sector_series(prices, meta).set_index("date")["IT"]

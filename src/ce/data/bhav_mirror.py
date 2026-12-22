@@ -335,7 +335,8 @@ def sector_series(prices: pd.DataFrame, meta: pd.DataFrame) -> pd.DataFrame:
     p = prices[["date", "symbol", "close"]].merge(meta[["symbol", "sector"]], on="symbol", how="inner")
     p = p[p["sector"] != "UNKNOWN"].sort_values(["symbol", "date"])
     p["r"] = np.log(p["close"]).groupby(p["symbol"]).diff().clip(-0.25, 0.25)
-    w = p.groupby(["date", "sector"])["r"].mean().unstack().sort_index().fillna(0.0)
+    p["r"] = np.expm1(p["r"])  # average the simple returns (an equal-weight basket), then back to log
+    w = np.log1p(p.groupby(["date", "sector"])["r"].mean().unstack().sort_index()).fillna(0.0)
     return (1000 * np.exp(w.cumsum())).reset_index()
 
 
