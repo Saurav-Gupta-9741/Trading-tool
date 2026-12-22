@@ -486,10 +486,33 @@ def _open_exit_returns(prices: pd.DataFrame, symbols: list, d: pd.Timestamp, hol
     return out, x_day
 
 
-def resolve_rankings(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
+def _index_return(index: pd.DataFrame | None, d: pd.Timestamp, x_day: pd.Timestamp) -> float | None:
+    """The benchmark's return over a ranked list's holding window, no costs: from the next open after ``d`` (or the
+    close of ``d`` when the index has no opens) to the open of ``x_day`` (or the last close before it)."""
+    if index is None or not len(index) or "close" not in index:
+        return None
+    ix = index.assign(date=pd.to_datetime(index["date"])).sort_values("date")
+    has_open = "open" in ix and ix["open"].notna().any()
+    after = ix[ix["date"] > d]
+    if has_open and len(after) and np.isfinite(after.iloc[0]["open"]):
+        a = float(after.iloc[0]["open"])
+    else:
+        before = ix[ix["date"] <= d]
+        a = float(before.iloc[-1]["close"]) if len(before) and before.iloc[-1]["date"] == d else np.nan
+    at_x = ix[ix["date"] == x_day]
+    if has_open and len(at_x) and np.isfinite(at_x.iloc[0]["open"]):
+        b = float(at_x.iloc[0]["open"])
+    else:
+        prev = ix[ix["date"] < x_day]
+        b = float(prev.iloc[-1]["close"]) if len(prev) else np.nan
+    return float(b / a - 1) if np.isfinite(a) and np.isfinite(b) and a > 0 else None
+
+
+def resolve_rankings(ledger: Ledger, prices: pd.DataFrame, s: Settings, index: pd.DataFrame | None = None) -> int:
     """Append a ranking_outcome for every logged ranking whose holding window has ended in the data: the top-n's
     average return after costs (bought at the next open, sold at the open ``hold_days`` sessions later) against the
-    equal-weight basket of that day's whole universe (same entry and exit, no costs)."""
+    equal-weight basket of that day's whole universe (same entry and exit, no costs) and, when ``index`` (the market's
+    benchmark, date/close and optionally open) is given, against the index over the same window (no costs)."""
     done = {e["payload"]["ranking"] for e in ledger.events("ranking_outcome")}
     n = 0
     for e in ledger.events("ranking"):
@@ -511,6 +534,7 @@ def resolve_rankings(ledger: Ledger, prices: pd.DataFrame, s: Settings) -> int:
             "data_gap_weekdays": window_gap(cal[(cal >= d) & (cal <= x_day)]),
             "top_ret_net": top_ret, "basket_ret": bas_ret,
             "excess": None if top_ret is None or bas_ret is None else top_ret - bas_ret,
+            "index_ret": _index_return(index, d, x_day),
             "per_symbol": {k: round(v, 5) for k, v in r_top.items()}, "n_basket": len(r_all)})
         n += 1
     return n
@@ -568,3 +592,47 @@ def paper_scoreboard(ledger: Ledger, s: Settings) -> dict:
                    f"Only {n} paper trades have finished: far too few to judge the tool (it takes a few hundred)."
                    if n < 100 else f"{n} paper trades finished.")
     return out
+
+
+LIVE_MIN_CLOSED = 30   # below this many closed live picks the page says plainly that it is too early to judge
+
+
+def live_record(ledger: Ledger, s: Settings) -> dict:
+    """The live forward record of the ranked top-n lists, from the ledger's ``ranking`` and ``ranking_outcome``
+    events only (never the backtest). A pick is one stock in one logged list. Lists whose window spans a hole in the
+    price data are counted but left out of the averages, as in ``paper_scoreboard``.
+
+    since: first logged list's decision date; picks_logged / picks_closed / picks_open; hit_rate: share of closed
+    picks with a positive return after costs; avg_ret_net: their average return after costs; lists_*: the same per
+    list; avg_top_ret_net / avg_index_ret / avg_basket_ret: average per closed list (20-session windows; daily lists
+    overlap, so they are not independent); beat_index: share of closed lists whose top n beat the index;
+    too_early: fewer than ``LIVE_MIN_CLOSED`` closed picks."""
+    rk = list(ledger.events("ranking"))
+    outs = {e["payload"]["ranking"]: e["payload"] for e in ledger.events("ranking_outcome")}
+    closed = [o for h, o in outs.items() if any(e["hash"] == h for e in rk)]
+    usable = [o for o in closed if not o.get("data_gap_weekdays")]
+    rets = [float(v) for o in usable for v in (o.get("per_symbol") or {}).values() if v is not None and np.isfinite(v)]
+    mean = lambda xs: float(np.mean(xs)) if xs else None  # noqa: E731
+    tops = [o["top_ret_net"] for o in usable if o.get("top_ret_net") is not None]
+    idx_pairs = [(o["top_ret_net"], o["index_ret"]) for o in usable
+                 if o.get("top_ret_net") is not None and o.get("index_ret") is not None]
+    open_rk = [e for e in rk if e["hash"] not in outs]
+    picks_logged = sum(len(e["payload"].get("top") or []) for e in rk)
+    picks_closed = sum(len(o.get("per_symbol") or {}) for o in closed)
+    return {
+        "since": min((str(e["payload"].get("decision_date"))[:10] for e in rk), default=None),
+        "last": max((str(e["payload"].get("decision_date"))[:10] for e in rk), default=None),
+        "lists_logged": len(rk), "lists_closed": len(closed), "lists_open": len(open_rk),
+        "picks_logged": picks_logged, "picks_closed": picks_closed,
+        "picks_open": sum(len(e["payload"].get("top") or []) for e in open_rk),
+        "picks_scored": len(rets), "left_out_for_data_holes": len(closed) - len(usable),
+        "hit_rate": mean([r > 0 for r in rets]), "avg_ret_net": mean(rets),
+        "avg_top_ret_net": mean(tops), "avg_basket_ret": mean([o["basket_ret"] for o in usable
+                                                              if o.get("basket_ret") is not None]),
+        "avg_index_ret": mean([b for _, b in idx_pairs]), "avg_top_ret_vs_index": mean([a for a, _ in idx_pairs]),
+        "lists_vs_index": len(idx_pairs), "beat_index": mean([a > b for a, b in idx_pairs]),
+        "hold_days": int((rk[-1]["payload"].get("hold_days") if rk else None) or s.rank_every),
+        "first_due": min((_due(e["payload"]["decision_date"], int(e["payload"].get("hold_days", s.rank_every)) + 1)
+                          for e in open_rk), default=None),
+        "too_early": len(rets) < LIVE_MIN_CLOSED, "min_closed": LIVE_MIN_CLOSED,
+    }
