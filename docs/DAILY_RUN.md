@@ -1,7 +1,26 @@
 # The daily paper-trading run
 
-What a scheduled daily run needs, in order, and what it writes. Research only. Not investment advice. Paper trading
+What a scheduled daily run needs, in order, and what it writes. Research only, not investment advice. Paper trading
 only: there is no broker code and no real money anywhere in this project.
+
+## Every day, in 5 steps
+
+1. **Once only:** do the one-time setup below (install, clone the two mirrors, set `CE_MIRROR` and `CE_US_MIRROR`).
+2. **Run one command** after the India mirror's evening update (about 05:30 IST, Monday to Friday):
+   `scripts/daily.sh` (or `ce daily`). It refreshes both markets' data, runs India and the US, logs today's picks to
+   each market's ledger before anyone knows how they turn out, rebuilds `reports/today.html` and checks the ledgers.
+   It takes about 4 to 5 minutes. If a mirror is not set it uses the data already on disk; `--no-update` forces that.
+3. **Check it finished:** the last line says `Page: .../reports/today.html` and the exit code is 0. Exit code 1 means
+   a market failed or a ledger check failed: the output names which (the other market still ran).
+4. **Open the page on a phone.** Either send `reports/today.html` to yourself (email, AirDrop or a cloud drive) and
+   open it in the phone's browser, or, on your home Wi-Fi only, run
+   `python -m http.server 8000 --bind 0.0.0.0 --directory reports` on the computer and open
+   `http://<the computer's local IP>:8000/today.html` on the phone; stop the server (Ctrl+C) when done. The page is
+   one file with no scripts and no outside fonts, so it works offline and in light or dark mode.
+5. **Read it top down:** the one-line honest headline, then the **Live record** (picks logged since the first run:
+   closed, open, how many made money after costs, the top 10 against the index; it says "Too early to judge" until
+   about 30 picks have closed), then today's picks, then the **Past test, not live** numbers. Brazil is a past test
+   only (its prices end in December 2020) and never gets live picks.
 
 ## One-time setup
 
@@ -18,17 +37,17 @@ nseindia.com, so the India mirror is the only India source here.
 
 ## Commands, in order
 
-`scripts/daily.sh` runs exactly this:
+`scripts/daily.sh` runs `ce daily`, which does exactly this (one market's failure does not stop the other):
 
-| # | Command | What it does | Time here (4 CPUs) |
+| # | Step | What it does | Time here (4 CPUs) |
 |---|---|---|---|
-| 1 | `git -C $CE_MIRROR pull --ff-only` | fetch the new bhavcopy files | seconds |
-| 2 | `ce download --mirror $CE_MIRROR/data` | rebuild `data/clean/nse_mirror/` from all files (splits, bonuses, renames, universe) | 1.5 min |
+| 1 | `git -C $CE_MIRROR pull --ff-only` (only if `CE_MIRROR` is set) | fetch the new bhavcopy files | seconds |
+| 2 | rebuild `data/clean/nse_mirror/` (same as `ce download --mirror $CE_MIRROR/data`) | splits, bonuses, renames, universe | 1.5 min |
 | 3 | `ce nightly --source nse_mirror` | India: resolve, (re)train if due, predict, rank, log, page | see below |
-| 4 | `git -C $CE_US_MIRROR pull --ff-only` | fetch the new US files | seconds |
-| 5 | `python -I -m ce.data.world $CE_US_MIRROR --source world_us --top 500` | rebuild `data/clean/world_us/` | 0.5 min |
+| 4 | `git -C $CE_US_MIRROR pull --ff-only` (only if `CE_US_MIRROR` is set) | fetch the new US files | seconds |
+| 5 | rebuild `data/clean/world_us/` (same as `python -I -m ce.data.world $CE_US_MIRROR --source world_us --top 500`) | US data | 0.5 min |
 | 6 | `ce nightly --source world_us` | US: same as step 3 | see below |
-| 7 | `ce page` | rebuild `reports/today.html` with one tab per market (step 3 and 6 also do it) | seconds |
+| 7 | `ce page` | rebuild `reports/today.html`: India, US, and Brazil as a past test only | seconds |
 | 8 | `ce verify-ledger` | check the hash chain of every ledger file; exit code 1 if any is broken | seconds |
 
 Steps 2 and 5 were checked on 18 Dec 2026: rebuilding from the same mirror files gives byte-for-byte the same tables as
@@ -60,7 +79,7 @@ lock file before the next run.
    inside the entry zone, and the longest run of missing weekdays inside the window). A stock that stops trading is
    closed at its last bar once the market has gone 20 sessions past it, as in the backtest labels. Every earlier ranked list whose
    holding window is complete gets a `ranking_outcome` (top-10 return after costs against the equal-weight basket of
-   that day's whole universe).
+   that day's whole universe, and against the market's index over the same window when the data has one).
 4. **Learn**: decay test on each check (drops or restores a check), post-mortems on wrong HIGH signals.
 5. **Predict**: the top 15 stocks by the model go through the checks and become HIGH / LOW / NO TRADE cards with entry
    zone (next open), stop (1 ATR), target (2 ATR), odds and a plain reason. Each card is appended to the ledger.
@@ -89,7 +108,7 @@ results are not independent.
 | `reports/cards/<market>/ranked_<date>.json` | the day's ranked top 10 |
 | `reports/cards/<market>/paper_<date>.json` | the running paper scoreboard from the ledger (also `ce paper --source <market>`) |
 | `reports/weekly_<market>_<date>.json` | weekly metrics, written on Fridays |
-| `reports/today.html` | the phone page for non-experts: one tab per market (India, US), the price date (with a warning when stale), today's top 10 as plain cards (Strong / Watch / Skip = HIGH / LOW / NO TRADE), "How it has done" (backtest and paper record, with a plain verdict against the index) and "How to use this". Static HTML, no scripts, works offline; technical numbers sit behind Details toggles |
+| `reports/today.html` | the phone page for non-experts: one tab per market (India, US, and Brazil marked historical), a one-sentence honest headline, the **live record** of the logged top 10 lists (from the ledger's `ranking` and `ranking_outcome` events only: since when, closed and open picks, share that made money after costs, average result after costs, top 10 against the index; "Too early to judge" below 30 closed picks), the price date (with a warning when stale), today's top 10 as plain cards (Strong / Watch / Skip = HIGH / LOW / NO TRADE), the **Past test, not live** numbers with a plain verdict, and "How to use this". Static HTML, no scripts, works offline; technical numbers sit behind Details toggles |
 
 `data/` and `reports/cards/` are git-ignored and must never be committed. Back up `data/ledger/` and
 `data/models/`: the ledger is the paper-trading record and cannot be recreated.

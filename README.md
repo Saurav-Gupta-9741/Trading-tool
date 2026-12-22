@@ -503,11 +503,11 @@ ce stress --oos data/v6_oos.parquet --out reports/stress.json   # results in pas
 
 **Daily run with the mirrors**: see [docs/DAILY_RUN.md](docs/DAILY_RUN.md) for the commands in order, the times and
 what each step writes. In short: clone the India bhavcopy mirror and the US stocks mirror once, set `CE_MIRROR` and
-`CE_US_MIRROR`, and run `scripts/daily.sh` each weekday morning IST. Per market it rebuilds the panel, resolves older
+`CE_US_MIRROR`, and run `scripts/daily.sh` (the same as `ce daily`) each weekday morning IST. Per market it rebuilds the panel, resolves older
 predictions and ranked lists on real prices, retrains monthly (on research data only, never the locked last 12 months),
 writes the day's HIGH / LOW / NO TRADE cards and the ranked top 10 to that market's own hash-chained ledger
 (`data/ledger/ledger_<market>.jsonl`) before any outcome is known, and rebuilds `reports/today.html`, a one-page view
-for a phone with a tab per market (`ce page` rebuilds just the page, `ce paper --source <market>` prints the running
+for a phone with a tab per market (India, US, and Brazil as a past test only). Each tab opens with a one-line honest headline and the live record of the logged top 10 lists, kept apart from the past-test numbers, which are labelled "Past test, not live" (`ce page` rebuilds just the page, `ce paper --source <market>` prints the running
 paper scoreboard, `ce verify-ledger` checks every ledger). A day is predicted only once, so a retried job adds
 nothing twice. Or schedule `ce nightly --source real --download` to fetch from NSE directly. Run
 `ce final-check --i-understand-this-uses-the-holdout` **once**, only when you are done changing the system.
