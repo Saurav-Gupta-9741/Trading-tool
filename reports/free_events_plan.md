@@ -52,3 +52,20 @@ default book (one market, survivor-biased dates). If it fails, nothing changes.
 
 Caveats declared now: the dates cover today's index members only (names that left the index get the middle rank);
 dividends are not in the US prices; one market only.
+
+## Result (22 Dec 2026, one run, US point-in-time S&P 500 members, 12 Jan 2015 to 7 Nov 2025, 0.4% round trip)
+
+Script `scripts/free_events.py`; numbers in `reports/compare/fe_us.json`. Coverage: EAR exists on 92% of rows, EAP on
+88% (flag = 1 on a third of those). No retraining; the plain model's rows are the saved out-of-sample rows.
+
+| | Top 10 a year | Worst fall | Basket a year | vs basket a year (t) | Paired vs plain model (t) | Rank IC (t) | Deflated Sharpe (55 trials) |
+|---|---|---|---|---|---|---|---|
+| Plain monthly rank model | 13.8% | -42% | 14.1% | +0.3% (0.10) | - | -0.002 (-0.19) | - |
+| Model + EAR (drift) | 13.1% | -42% | 14.1% | -0.5% (-0.17) | -0.09% per 20 days (-0.35) | blend 0.008 (0.70); EAR alone 0.006 (0.57) | 0.03 |
+| Model + EAP (premium) | 12.0% | -40% | 14.1% | -1.5% (-0.47) | -0.16% per 20 days (-0.79) | blend -0.002 (-0.14); EAP alone -0.003 (-0.28) | 0.02 |
+
+**Both fail the pre-declared rule** (market-neutral t far below 2; both lower the vs-basket CAGR). Nothing changes; the
+features stay in `ce.features.earnings_events` for research. The drift sign is right but tiny (IC 0.006), which fits
+later published work finding post-earnings drift has largely faded in large US stocks since the 2000s. The
+announcement premium adds turnover (66% vs 46% per rebalance) and no return. The deflated-Sharpe luck bar uses the
+variance of the 29 trial Sharpe ratios on file with the trial count set to 55. Trials so far: 54.
