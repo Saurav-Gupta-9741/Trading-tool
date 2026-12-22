@@ -28,7 +28,8 @@ Checks (`reports/compare/final_audit.json`, `scripts/final_audit.py`):
 - **Leaks.** Outcomes start at the next open, features use only day t's close, training ends before each test block.
   Two bugs were fixed: the engine peeked at the next day's bar to avoid stocks about to halt (worth 0.3 points a
   year in Brazil), and the self-built US and Brazil indices ran 4 to 6 points a year too low, so ignore earlier "beats the index" figures
-  there.
+  there. After rebuilding the data with the fix (22 Dec 2026), the US equal-weight index made 16.9% a year
+  (2010 to 2025, was 9.9%) and Brazil's 20.1% (2000 to 2020, was 10.9%): neither top 10 beats its index.
 
 ## What the tool CAN claim
 
