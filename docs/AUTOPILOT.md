@@ -198,3 +198,12 @@ so new *information* comes first, and another price-only variant last.
 
 Code: `src/ce/autopilot/` (`run.py` the two parts, `challenger.py` the challenger's day and the switch rule,
 `models.py` model ids, registry and the bar, `state.py` the state file); tests in `tests/test_autopilot.py`.
+
+## 11. Dry run (24 Dec 2026)
+
+The live folder was copied to a temporary folder; a fresh clone of this branch ran
+`ce autopilot run --daily-only --no-update --live-dir <copy>` end to end (existing virtual environment, clean price data
+copied to a temporary `CE_DATA_DIR`). Exit code 0, every ledger intact, no failures. India's 23 Dec day was already
+predicted (nothing new logged), the US prices ended 11 Dec (13 days old: the stale-price guard logged nothing new),
+crypto's 23 Dec list was already logged. The real live folder's ledgers were checked before and after: identical line
+counts and SHA-256 hashes (India 31 lines, US 3, crypto 7, Brazil 1), and its state file was not touched.
