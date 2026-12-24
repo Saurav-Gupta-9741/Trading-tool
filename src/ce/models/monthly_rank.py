@@ -29,6 +29,9 @@ TECH = ["ret_1", "ret_5", "ret_60", "ret_120", "vol_20", "vol_ratio", "atr_pct",
         "volume_z", "deliv_z", "gap_1"]
 FEATURES = FACTORS + TECH
 X_COLS = [f"{c}_r" for c in FEATURES]
+# SEC fundamentals (ce.data.sec_fundamentals, US only, point in time; reports/sec_fund_plan.md). Option, off by default.
+FUND = ["bm", "ep", "gpa", "ag", "acc"]
+X_COLS_FUND = X_COLS + [f"{c}_r" for c in FUND]
 HORIZON = 21
 SAMPLE_EVERY = 5
 PARAMS = dict(n_estimators=200, learning_rate=0.03, num_leaves=15, min_child_samples=500, subsample=0.7,
@@ -77,6 +80,20 @@ def build_panel(data: dict, s, members: pd.DataFrame | None = None, horizon: int
     return df.sort_values(["date", "symbol"]).reset_index(drop=True)
 
 
+def add_fundamentals(panel: pd.DataFrame, snaps: pd.DataFrame, prices: pd.DataFrame) -> pd.DataFrame:
+    """``panel`` with the five SEC factors (raw and within-date ranked ``*_r``), each from the last filing strictly
+    before the row's date (``ce.data.sec_fundamentals.point_in_time``)."""
+    from ce.data.sec_fundamentals import point_in_time
+    df = panel.drop(columns=[c for c in FUND + [f"{c}_r" for c in FUND] if c in panel]).reset_index(drop=True)
+    f = point_in_time(df, snaps, prices)
+    for c in FUND:
+        df[c] = f[c].to_numpy()
+    g = df.groupby("date")
+    for c in FUND:
+        df[f"{c}_r"] = g[c].rank(pct=True)
+    return df
+
+
 def fit_lgbm(X: pd.DataFrame, y: pd.Series, seed: int = 7):
     import lightgbm as lgb
 
@@ -96,12 +113,15 @@ class FoldInfo:
 
 
 def walk_forward_scores(panel: pd.DataFrame, trading_days, s, fit: Callable | None = None,
-                        horizon: int = HORIZON, sample_every: int = SAMPLE_EVERY) -> tuple[pd.DataFrame, list]:
+                        horizon: int = HORIZON, sample_every: int = SAMPLE_EVERY,
+                        x_cols: list | None = None) -> tuple[pd.DataFrame, list]:
     """Out-of-sample ``score`` for every research row in a test block. ``trading_days``: the full price calendar
     (holdout included: it only fixes where the holdout starts). ``fit(X, y)`` returns an object with ``predict``
     (default: the small LightGBM). Training rows: outcome window ended before the test block (purge), decision date
-    at least ``max(embargo_days, horizon)`` trading days before it (embargo), every ``sample_every``-th trading day."""
+    at least ``max(embargo_days, horizon)`` trading days before it (embargo), every ``sample_every``-th trading day.
+    ``x_cols``: model inputs (default X_COLS; X_COLS_FUND adds the SEC fundamentals)."""
     fit = fit or fit_lgbm
+    x_cols = list(x_cols or X_COLS)
     td = pd.DatetimeIndex(sorted(pd.to_datetime(pd.Series(trading_days)).unique()))
     h_start = holdout_start(td, s.holdout_months)
     res = panel[research_mask(panel, h_start)].reset_index(drop=True)
@@ -117,9 +137,9 @@ def walk_forward_scores(panel: pd.DataFrame, trading_days, s, fit: Callable | No
             continue
         assert_no_holdout(tr, h_start, "monthly_rank train")
         assert_no_holdout(te, h_start, "monthly_rank test")
-        m = fit(tr[X_COLS], tr["y"])
+        m = fit(tr[x_cols], tr["y"])
         o = te[["date", "symbol", "fwd", "label_end", "mom_12_1"]].copy()
-        o["score"] = np.asarray(m.predict(te[X_COLS]), float)
+        o["score"] = np.asarray(m.predict(te[x_cols]), float)
         o["fold"] = f.k
         out.append(o)
         info.append(FoldInfo(f.k, f.test_start, f.test_end, len(tr), tr["date"].max(), tr["label_end"].max(),
