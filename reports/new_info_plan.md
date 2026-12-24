@@ -68,3 +68,29 @@ feature alone; coverage by year; feature gain in the last fold.
 If it passes, it becomes an option (off by default) and an autopilot candidate only through the normal challenger
 route. If it fails, the code stays as an option, off by default. Budget: this one heavy run (plus the FinBERT scoring
 job), then one full test-suite run.
+
+## Result (24 Dec 2026, run once; after costs, holdout untouched)
+
+Data actually used: FNSPID `All_external.csv` (12.96 million rows read) gave 392,856 headlines for 500 of the 677
+world_us symbols, 1 Jan 2013 to 11 Jun 2020 (this file ends in June 2020, not 2023). After dropping round-ups and
+duplicates: 306,616. FinBERT scored the 136,665 distinct headlines of the 142 symbols that were S&P 500 members at any
+time since mid-2012 (a superset of the model's universe; the rest can never enter it), CPU, 68 minutes, mean score
++0.108. Out of sample 12 Jan 2015 to 7 Nov 2025, 22 folds, 100 names a day. Pre-declared evaluation window: 12 Jan 2015
+to 30 Jun 2020 (share of rows with a headline in the last 30 days: 72-78% a year 2015-2019, at least 70% in every month
+of the window; 0% from 2021). Numbers: `reports/compare/news_us.json`; script `scripts/news_rank.py`.
+
+| 0.4% cost, US members, Jan 2015 to Jun 2020 | Rank IC (t) | Top 10 a year | Worst fall | vs basket a year (t) | Turnover |
+|---|---|---|---|---|---|
+| Plain model + FinBERT news (25 features) | -0.010 (-0.67) | 8.3% | -39% | -4.8% (-1.13) | 58% |
+| Plain model (same rows) | -0.012 (-0.85) | 10.8% | -40% | -2.9% (-0.79) | 49% |
+
+Basket (equal weight, same names) 14.3% a year. At 0.3% cost: -4.2% (t -0.98) and -2.4% (t -0.63). Paired 20-day
+blocks, news minus plain: -0.17% per 20 days, t -0.71 (69 blocks). Deflated Sharpe at 58 ideas: 0.001 (bar 0.95).
+Each feature alone (rank IC vs the next 21-day return, t): 30-day sentiment +0.011 (0.64), 7-day sentiment -0.011
+(-0.57), 30-day headline count -0.042 (-3.03). In the last fold the headline count carried 7% of the gain.
+"News gone" rows (Jul 2020 to Nov 2025, not evidence): news model +5.2% a year vs basket (t 0.95), plain +8.3% (1.56).
+
+**Does not pass** (fails all three gates): the news model trails the plain model, its market-neutral t is negative,
+and the deflated Sharpe is far below the bar. Headline sentiment adds nothing here. The one notable number, heavier
+news coverage going with weaker next-month returns (count IC t -3.0), was a reported item, not a gate; it would need
+its own plan and a fresh window to count. Stays an option, off by default (`ce.data.news_fnspid`). Idea count: 58.
