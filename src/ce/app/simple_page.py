@@ -73,12 +73,16 @@ def payload(cards: pd.DataFrame | list | None, rep: dict | None, as_of: str | No
             "score": scoreboard(rep)}
 
 
-def page(markets: list[dict], built: str | None = None) -> dict:
+def page(markets: list[dict], built: str | None = None, sip: dict | None = None) -> dict:
     """The whole page: one entry per market (each made by ``payload`` plus its name, currency, ranked list and paper
-    record). ``built``: the date the page was made, so the page can say how old the prices are."""
+    record). ``built``: the date the page was made, so the page can say how old the prices are. ``sip``: the
+    "Monthly investing (SIP)" tab (``ce.plans.sip.plan_payload``), shown last when given."""
     import datetime as _dt
 
-    return {"markets": markets, "disclaimer": DISCLAIMER, "built": built or str(_dt.date.today())}
+    out = {"markets": markets, "disclaimer": DISCLAIMER, "built": built or str(_dt.date.today())}
+    if sip:
+        out["sip"] = sip
+    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -555,10 +559,90 @@ HOW_TO = ["Pick a market tab: India or US. Brazil is a past test only, with no l
           "Past test numbers are marked \"Past test, not live\". Read them before you trust any of it."]
 
 
+SIP_TAB = "Monthly investing (SIP)"
+SIP_HOW_TO = ("New to investing? Start with the \"Monthly investing (SIP)\" tab: in this tool's past tests, plain "
+              "monthly investing in the index did better than the picks.")
+
+
+def _ratio(x) -> str:
+    v = _num(x)
+    return "n/a" if v is None else f"{v:.2f}×"
+
+
+def _sip_market(m: dict) -> str:
+    cur, loc = m.get("currency") or "", m.get("locale") or "en-US"
+    money = lambda x: _money(x, cur, loc).rsplit(".", 1)[0]
+    s = m.get("sim") or {}
+    name = m.get("name") or m.get("key")
+    out = [f"<h3>{_e(name)}: {_e(money(m.get('example')))} a month in {_e(m.get('index'))}</h3>"]
+    if s.get("months"):
+        out.append(
+            f"<p>{_e(PAST_SIP)}: if you had put {_e(money(m.get('example')))} in on the first trading day of every "
+            f"month from {_e(_day(s.get('start')))} to {_e(_day(s.get('end')))}, after a "
+            f"{_e(_pct(s.get('cost'), 1))} cost on each buy:</p>"
+            '<div class="tw"><table><tbody>'
+            f'<tr><th>Months invested</th><td class="n">{s["months"]}</td></tr>'
+            f'<tr><th>Total put in</th><td class="n">{_e(money(s.get("invested")))}</td></tr>'
+            f'<tr><th>Value at the last price</th><td class="n">{_e(money(s.get("value")))}</td></tr>'
+            f'<tr><th>Yearly rate earned (XIRR)</th><td class="n">{_e(_pct(s.get("xirr"), 1))}</td></tr>'
+            f'<tr><th>Worst fall of the index from a peak</th><td class="n">{_e(_pct(s.get("index_max_drop"), 0))}</td></tr>'
+            f'<tr><th>Lowest point against the money put in</th><td class="n">{_e(_pct(s.get("worst_vs_put_in"), 0, True))}</td></tr>'
+            "</tbody></table></div>")
+    rows = "".join(
+        f'<tr><td>{r["years"]} years</td><td class="n">{r.get("n", 0)}</td>'
+        f'<td class="n">{_e(_pct(r.get("worst"), 1))} ({_e(_ratio(r.get("worst_multiple")))})</td>'
+        f'<td class="n">{_e(_pct(r.get("middle"), 1))} ({_e(_ratio(r.get("middle_multiple")))})</td>'
+        f'<td class="n">{_e(_pct(r.get("best"), 1))} ({_e(_ratio(r.get("best_multiple")))})</td>'
+        f'<td class="n">{_e(_pct(r.get("share_below"), 0))}</td></tr>'
+        for r in (m.get("ranges") or []) if r.get("n"))
+    if rows:
+        out.append(
+            f"<h4>{_e(PAST_SIP)}: every start month</h4><p class=\"lead\">The same plan started in every month from "
+            f"{_e(_day(m.get('prices_from')))}, for each length that had fully ended by {_e(_day(m.get('prices_end')))}. "
+            "Yearly rate earned, with the money multiple (value ÷ money put in) in brackets.</p>"
+            '<div class="tw"><table><thead><tr><th>Length</th><th class="n">Start months</th><th class="n">Worst</th>'
+            '<th class="n">Middle</th><th class="n">Best</th><th class="n">Ended below money put in</th></tr></thead>'
+            f"<tbody>{rows}</tbody></table></div>")
+    if m.get("note"):
+        out.append(f'<p class="lead">{_e(m["note"])}</p>')
+    return "".join(out)
+
+
+PAST_SIP = "In past years"
+SIP_HOW = ["Pick an amount you can spare every month, even in a bad year, and keep it the same.",
+           "On the same day each month it buys units of an index fund, whatever the price. When prices are low the "
+           "same money buys more units; when they are high it buys fewer.",
+           "Over many years this smooths out the ups and downs. It does not stop losses: in a fall the pot can sit "
+           "below the money put in for months or years.",
+           "The numbers here are what happened in past years on real prices. They are not a forecast."]
+
+
+def _sip_panel(i: int, sp: dict) -> str:
+    how = "".join(f"<li>{_e(x)}</li>" for x in SIP_HOW)
+    mkts = "".join(_sip_market(m) for m in (sp.get("markets") or [])) or (
+        '<p class="empty">No index prices on disk yet, so there is nothing to show.</p>')
+    mix = "".join(f'<tr><td>{_e(r["horizon"])}</td><td class="n">{_e(r["safer"])}</td>'
+                  f'<td class="n">{_e(r["index"])}</td><td>{_e(r["why"])}</td></tr>' for r in (sp.get("mix") or []))
+    first = "".join(f"<li>{_e(x)}</li>" for x in (sp.get("first") or []))
+    return (f'<section class="panel" id="p{i}" aria-label="{_e(SIP_TAB)}"><p class="dateline">{_e(SIP_TAB)}</p>'
+            f'<p class="notice">{_e(sp.get("notice") or NOTICE)}</p>'
+            f"<h2>How monthly investing works</h2><ol>{how}</ol>"
+            f"<h2>{_e(PAST_SIP)}: monthly investing in the index</h2>{mkts}"
+            "<h2>A plain long-term mix</h2><p class=\"lead\">General education, not advice. A common rule of thumb "
+            "from beginner guides: the sooner you need the money, the more of it stays in safer savings.</p>"
+            '<div class="tw"><table><thead><tr><th>When you need the money</th><th class="n">Safer savings</th>'
+            f'<th class="n">Broad index fund</th><th>Why</th></tr></thead><tbody>{mix}</tbody></table></div>'
+            f"<h3>Before any of this</h3><ul>{first}</ul>"
+            f'<p class="verdict">{_e(sp.get("honest") or "")}</p></section>')
+
+
 def render(data: dict) -> str:
     if "markets" not in data:  # a single-market payload (older callers)
         data = page([data])
-    mk = data.get("markets") or []
+    mk = list(data.get("markets") or [])
+    sip = data.get("sip")
+    if sip:
+        mk.append({"name": SIP_TAB, "sip": sip})
     built = str(data.get("built") or "")
     radios = "".join(f'<input type="radio" class="tabin" name="mk" id="mk{i}" aria-label="{_e(m.get("name") or m.get("key"))}"'
                      f'{" checked" if i == 0 else ""}>' for i, m in enumerate(mk))
@@ -568,10 +652,10 @@ def render(data: dict) -> str:
                        f"#mk{i}:checked~header label[for=mk{i}]{{background:var(--ink);color:var(--bg)}}"
                        f"#mk{i}:focus-visible~header label[for=mk{i}]{{outline:3px solid var(--acc);outline-offset:2px}}"
                        for i in range(len(mk)))
-    panels = "".join(_panel(i, m, built) for i, m in enumerate(mk)) or (
+    panels = "".join(_sip_panel(i, m["sip"]) if m.get("sip") else _panel(i, m, built) for i, m in enumerate(mk)) or (
         '<section class="panel" id="p0" style="display:block"><h2>Today\'s picks</h2><p class="empty"><b>No picks '
         'today.</b> No market has been run yet.</p></section>')
-    how = "".join(f"<li>{_e(x)}</li>" for x in HOW_TO)
+    how = "".join(f"<li>{_e(x)}</li>" for x in ([HOW_TO[0], SIP_HOW_TO] + HOW_TO[1:] if sip else HOW_TO))
     gloss = "".join(f"<dt>{_e(k)}</dt><dd>{_e(v)}</dd>" for k, v in (
         ("Strong / Watch / Skip", "The engine's HIGH / LOW / NO TRADE levels in plain words."),
         ("Odds", ("Out of 100 similar past setups, about how many reached the target before the stop within 20 "
