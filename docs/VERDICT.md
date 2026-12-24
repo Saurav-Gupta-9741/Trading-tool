@@ -66,3 +66,8 @@ Its target-first odds were checked on unseen years and were no better than the b
 US 0.247 vs 0.234), and the page says so. The offline news layer could not be tested on unseen years with the news
 history reachable here, so it is not used (reports/news_layer_plan.md).
 
+**One-time test on the locked last 12 months (24 Dec 2026, reports/final_check_plan.md).** Rules were written and
+pushed before the run. Both models failed in every market: the default engine's ranked top 10 was +17.9% in India
+(Nifty -0.5%) but -16.2% in the US (index +8.6%); the monthly model was -1.5% in India, +28.6% in the US and -5.1% in
+Brazil, with rank IC near zero. Opposite swings like these are luck. The holdout is now spent.
+

@@ -1,0 +1,1050 @@
+{
+ "title": "FINAL CHECK on the locked holdout (nse_mirror)",
+ "source": "nse_mirror",
+ "disclaimer": "Research only. Not investment advice. Paper trading only; no real money.",
+ "settings": {
+  "data_dir": "/home/user/confidence-engine/data",
+  "reports_dir": "/home/user/confidence-engine/reports",
+  "ledger_path": "/home/user/confidence-engine/data/ledger/ledger.jsonl",
+  "market": "",
+  "universe_size": 100,
+  "liquidity_window": 60,
+  "min_history": 260,
+  "universe_members_file": "",
+  "universe_members_changes": "",
+  "horizon": 20,
+  "target_atr": 2.0,
+  "stop_atr": 1.0,
+  "label_lock_aware": false,
+  "atr_window": 14,
+  "max_overnight_gap": 0.35,
+  "gap_revert_days": 5,
+  "gap_revert_share": 0.7,
+  "gap_min_volume_mult": 1.5,
+  "cost_round_trip": 0.004,
+  "cost_sensitivity": [
+   0.003,
+   0.004,
+   0.005
+  ],
+  "train_years_min": 4,
+  "test_months": 6,
+  "embargo_days": 20,
+  "holdout_months": 0,
+  "high_frac": 0.8333333333333334,
+  "low_frac": 0.5,
+  "min_prob_high": 0.0,
+  "target_precision": null,
+  "candidates_per_day": 15,
+  "tune_levels": true,
+  "tune_margins": [
+   0.0,
+   0.03,
+   0.06,
+   0.1,
+   0.15
+  ],
+  "tune_high_fracs": [
+   0.5,
+   0.6666666666666666,
+   0.8333333333333334,
+   1.0
+  ],
+  "tune_low_fracs": [
+   0.3333333333333333,
+   0.5,
+   0.6666666666666666
+  ],
+  "tune_regimes": [
+   "any"
+  ],
+  "recalibrate_min_n": 1000,
+  "tune_min_signals": 40,
+  "tune_lookback_days": 750,
+  "learned_checks": false,
+  "skill_gate": false,
+  "xs_features": true,
+  "train_target": "barrier",
+  "event_features": false,
+  "event_window": 20,
+  "results_window": 63,
+  "static_sector_feature": false,
+  "sector_features": false,
+  "breadth_features": false,
+  "sector_windows": [
+   20,
+   60
+  ],
+  "peer_source": "peers",
+  "peer_k": 10,
+  "peer_lookback": 250,
+  "peer_every": 20,
+  "peer_pool": 200,
+  "peer_min_group": 3,
+  "breadth_ma": [
+   50,
+   200
+  ],
+  "breadth_ad_window": 20,
+  "breadth_disp_window": 20,
+  "breadth_pool": 300,
+  "ensemble": [],
+  "ensemble_calibrate": true,
+  "ev_filter": false,
+  "skill_min_n": 300,
+  "skill_z": 1.645,
+  "vote_margin_sd": 0.5,
+  "specialist_Cs": [
+   0.001,
+   0.01,
+   0.1,
+   1.0
+  ],
+  "specialist_winsor_q": 0.01,
+  "specialist_val_share": 0.25,
+  "paths_initial": 200,
+  "paths_max": 1000,
+  "capital": 1000000.0,
+  "risk_per_trade": 0.01,
+  "max_positions": 8,
+  "max_per_sector": 2,
+  "vix_pause_pct": 0.9,
+  "results_blackout_days": 2,
+  "rank_n": 10,
+  "rank_every": 20,
+  "rank_model": false,
+  "rank_buffer": 2.0,
+  "rank_min_coverage": 0.5,
+  "rank_regime": false,
+  "rank_blend": "mom_12_1",
+  "account_size": null,
+  "max_loss_per_trade": null,
+  "risk_cost_round_trip": 0.003,
+  "hedge_lookback": 250,
+  "use_kronos": false,
+  "use_chronos": false,
+  "use_llm": false,
+  "kronos_device": "cpu",
+  "seed": 7
+ },
+ "holdout_start": "2026-11-25",
+ "efficiency": {
+  "stock_days": 20200,
+  "candidates": 3030,
+  "candidate_share": 0.15,
+  "paths_drawn": 4008800,
+  "paths_if_full_1000": 20200000,
+  "path_saving": 0.8015445544554456,
+  "runtime_s": 83.2,
+  "llm_calls_if_all": 404000,
+  "llm_calls_cascade_adaptive_est": 3636
+ },
+ "period": [
+  "2025-12-22",
+  "2026-10-22"
+ ],
+ "folds": [
+  {
+   "fold": 21,
+   "test_start": "2025-12-21",
+   "test_end": "2026-06-20",
+   "n_train": 348490,
+   "n_test": 11900,
+   "base_rate": 0.32491032741255127,
+   "thr_low": 0.37343137567271795,
+   "thr_high": 0.473431375672718,
+   "breakeven": 0.37343137567271795,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.2538,
+    "s_paths": -0.2573,
+    "s_lookalike": -0.4671,
+    "s_llm_judge": 0.0,
+    "s_smart_money": -0.2846,
+    "s_cross_market": -0.1277
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.751,
+    "lookalike": 0.756,
+    "llm_judge": 0.0,
+    "smart_money": 0.286,
+    "cross_market": 0.434
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 21200,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": false,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 19,
+   "hit_high": null
+  },
+  {
+   "fold": 22,
+   "test_start": "2026-06-21",
+   "test_end": "2026-10-22",
+   "n_train": 360390,
+   "n_test": 8300,
+   "base_rate": 0.32435417186936377,
+   "thr_low": 0.3794789936862414,
+   "thr_high": 0.47947899368624136,
+   "breakeven": 0.3794789936862414,
+   "n_active": 4,
+   "dropped": [],
+   "weights": {
+    "s_primary": 0.5047,
+    "s_paths": 0.2077,
+    "s_lookalike": 0.1301,
+    "s_llm_judge": 0.0,
+    "s_smart_money": 0.0608,
+    "s_cross_market": -0.031
+   },
+   "vote_margins": null,
+   "specialists": null,
+   "vote_share": {
+    "paths": 0.692,
+    "lookalike": 0.73,
+    "llm_judge": 0.0,
+    "smart_money": 0.344,
+    "cross_market": 0.229
+   },
+   "rules": {
+    "margin": 0.1,
+    "high_frac": 0.8333333333333334,
+    "low_frac": 0.5,
+    "source": "settings (not enough resolved history)",
+    "n_pool": 9800,
+    "regime": "any",
+    "high_n": 0,
+    "high_lcb": null,
+    "low_n": 0,
+    "low_lcb": null
+   },
+   "recalibrated": true,
+   "skill": null,
+   "n_high": 0,
+   "n_low": 66,
+   "hit_high": null
+  }
+ ],
+ "decay_history": [],
+ "all_predictions": {
+  "n": 20200,
+  "base_rate": 0.2778712871287129,
+  "auc_primary": 0.5453232429086075,
+  "avg_R_all": -0.30109961878958436
+ },
+ "candidates": {
+  "n": 3030,
+  "auc_stacked": 0.5500875189005807,
+  "auc_primary": 0.5258681200710186
+ },
+ "levels": {
+  "HIGH": {
+   "n": 0
+  },
+  "LOW": {
+   "n": 85,
+   "hit_rate": 0.2235294117647059,
+   "hit_ci": [
+    0.094,
+    0.42312499999999975
+   ],
+   "avg_R": -0.4881124216635437,
+   "avg_R_ci": [
+    -0.9195784444494415,
+    0.16867512665207438
+   ],
+   "avg_ret_net": -0.005158645636348775,
+   "avg_hold_days": 4.529411764705882,
+   "avg_ret_by_cost": {
+    "0.3%": -0.004158645636348774,
+    "0.4%": -0.005158645636348775,
+    "0.5%": -0.006158645636348774
+   }
+  },
+  "NO TRADE": {
+   "n": 20115,
+   "hit_rate": 0.27810091971165796,
+   "hit_ci": [
+    0.22922893202591269,
+    0.33723451028829776
+   ],
+   "avg_R": -0.3003093583747553,
+   "avg_R_ci": [
+    -0.4665213562934149,
+    -0.10435691452991334
+   ],
+   "avg_ret_net": -0.008249590455881847,
+   "avg_hold_days": 5.2665175242356455,
+   "avg_ret_by_cost": {
+    "0.3%": -0.007249590455881846,
+    "0.4%": -0.008249590455881847,
+    "0.5%": -0.009249590455881846
+   }
+  },
+  "HIGH+LOW": {
+   "n": 85,
+   "hit_rate": 0.2235294117647059,
+   "hit_ci": [
+    0.094,
+    0.42312499999999975
+   ],
+   "avg_R": -0.4881124216635437,
+   "avg_R_ci": [
+    -0.9195784444494415,
+    0.16867512665207438
+   ],
+   "avg_ret_net": -0.005158645636348775,
+   "avg_hold_days": 4.529411764705882,
+   "avg_ret_by_cost": {
+    "0.3%": -0.004158645636348774,
+    "0.4%": -0.005158645636348775,
+    "0.5%": -0.006158645636348774
+   }
+  }
+ },
+ "calibration": {
+  "ece_pp": 4.2856139461073575,
+  "table": [
+   {
+    "bin": 0,
+    "mean_pred": 0.1484,
+    "hit_rate": 0.2277,
+    "n": 303
+   },
+   {
+    "bin": 1,
+    "mean_pred": 0.2116,
+    "hit_rate": 0.264,
+    "n": 303
+   },
+   {
+    "bin": 2,
+    "mean_pred": 0.2739,
+    "hit_rate": 0.2277,
+    "n": 303
+   },
+   {
+    "bin": 3,
+    "mean_pred": 0.3112,
+    "hit_rate": 0.2871,
+    "n": 303
+   },
+   {
+    "bin": 4,
+    "mean_pred": 0.3264,
+    "hit_rate": 0.3036,
+    "n": 303
+   },
+   {
+    "bin": 5,
+    "mean_pred": 0.3378,
+    "hit_rate": 0.3069,
+    "n": 303
+   },
+   {
+    "bin": 6,
+    "mean_pred": 0.3481,
+    "hit_rate": 0.3036,
+    "n": 303
+   },
+   {
+    "bin": 7,
+    "mean_pred": 0.3597,
+    "hit_rate": 0.3663,
+    "n": 303
+   },
+   {
+    "bin": 8,
+    "mean_pred": 0.3738,
+    "hit_rate": 0.3663,
+    "n": 303
+   },
+   {
+    "bin": 9,
+    "mean_pred": 0.4212,
+    "hit_rate": 0.3069,
+    "n": 303
+   }
+  ]
+ },
+ "calibration_all": {
+  "ece_pp": 3.2200918939410252,
+  "table": [
+   {
+    "bin": 0,
+    "mean_pred": 0.1263,
+    "hit_rate": 0.1975,
+    "n": 2020
+   },
+   {
+    "bin": 1,
+    "mean_pred": 0.1738,
+    "hit_rate": 0.2535,
+    "n": 2020
+   },
+   {
+    "bin": 2,
+    "mean_pred": 0.2099,
+    "hit_rate": 0.2401,
+    "n": 2020
+   },
+   {
+    "bin": 3,
+    "mean_pred": 0.2355,
+    "hit_rate": 0.2411,
+    "n": 2020
+   },
+   {
+    "bin": 4,
+    "mean_pred": 0.2513,
+    "hit_rate": 0.2658,
+    "n": 2020
+   },
+   {
+    "bin": 5,
+    "mean_pred": 0.2661,
+    "hit_rate": 0.2639,
+    "n": 2020
+   },
+   {
+    "bin": 6,
+    "mean_pred": 0.2844,
+    "hit_rate": 0.3064,
+    "n": 2020
+   },
+   {
+    "bin": 7,
+    "mean_pred": 0.3036,
+    "hit_rate": 0.3351,
+    "n": 2020
+   },
+   {
+    "bin": 8,
+    "mean_pred": 0.3243,
+    "hit_rate": 0.3495,
+    "n": 2020
+   },
+   {
+    "bin": 9,
+    "mean_pred": 0.3655,
+    "hit_rate": 0.3257,
+    "n": 2020
+   }
+  ]
+ },
+ "conformal": {
+  "target": 0.8,
+  "coverage": 0.7702970297029703,
+  "avg_width": 0.22241616672403686
+ },
+ "checks": {
+  "paths": {
+   "n_support": 1273,
+   "hit_rate_support": 0.2741555380989788,
+   "avg_R_support": -0.3883549321271945
+  },
+  "lookalike": {
+   "n_support": 1519,
+   "hit_rate_support": 0.293614219881501,
+   "avg_R_support": -0.3282530077768078
+  },
+  "llm_judge": {
+   "n_support": 0,
+   "hit_rate_support": null,
+   "avg_R_support": null
+  },
+  "smart_money": {
+   "n_support": 439,
+   "hit_rate_support": 0.28929384965831434,
+   "avg_R_support": -0.33334804783041
+  },
+  "cross_market": {
+   "n_support": 201,
+   "hit_rate_support": 0.16417910447761194,
+   "avg_R_support": -0.8424559867144741
+  }
+ },
+ "portfolio": {
+  "HIGH": {
+   "total_return": 0.0,
+   "cagr": 0.0,
+   "max_dd": 0.0,
+   "trades": 0,
+   "hit_rate": null,
+   "bench_total_return": -0.02117085364381044,
+   "bench_cagr": -0.022992506786366884,
+   "bench_max_dd": -0.14824394945784258,
+   "avg_exposure_positions": 0.0,
+   "curve": [
+    [
+     "2025-12-22",
+     1000000.0,
+     1000000.0
+    ],
+    [
+     "2025-12-30",
+     1000000.0,
+     991984.87
+    ],
+    [
+     "2026-01-06",
+     1000000.0,
+     1001115.99
+    ],
+    [
+     "2026-01-13",
+     1000000.0,
+     984578.45
+    ],
+    [
+     "2026-01-21",
+     1000000.0,
+     963678.21
+    ],
+    [
+     "2026-01-29",
+     1000000.0,
+     971862.4
+    ],
+    [
+     "2026-02-05",
+     1000000.0,
+     981940.56
+    ],
+    [
+     "2026-02-12",
+     1000000.0,
+     988433.79
+    ],
+    [
+     "2026-02-19",
+     1000000.0,
+     975278.17
+    ],
+    [
+     "2026-02-26",
+     1000000.0,
+     975954.49
+    ],
+    [
+     "2026-03-06",
+     1000000.0,
+     937637.38
+    ],
+    [
+     "2026-03-13",
+     1000000.0,
+     888396.63
+    ],
+    [
+     "2026-03-20",
+     1000000.0,
+     886299.86
+    ],
+    [
+     "2026-03-30",
+     1000000.0,
+     857113.87
+    ],
+    [
+     "2026-04-08",
+     1000000.0,
+     918800.06
+    ],
+    [
+     "2026-04-16",
+     1000000.0,
+     926477.09
+    ],
+    [
+     "2026-04-23",
+     1000000.0,
+     925834.51
+    ],
+    [
+     "2026-04-30",
+     1000000.0,
+     919916.15
+    ],
+    [
+     "2026-05-11",
+     1000000.0,
+     913456.67
+    ],
+    [
+     "2026-05-18",
+     1000000.0,
+     904934.17
+    ],
+    [
+     "2026-05-25",
+     1000000.0,
+     919848.45
+    ],
+    [
+     "2026-06-02",
+     1000000.0,
+     899658.38
+    ],
+    [
+     "2026-06-09",
+     1000000.0,
+     892421.13
+    ],
+    [
+     "2026-06-16",
+     1000000.0,
+     918766.31
+    ],
+    [
+     "2026-06-23",
+     1000000.0,
+     915857.81
+    ],
+    [
+     "2026-07-01",
+     1000000.0,
+     922824.56
+    ],
+    [
+     "2026-07-08",
+     1000000.0,
+     918833.91
+    ],
+    [
+     "2026-07-15",
+     1000000.0,
+     925496.3
+    ],
+    [
+     "2026-07-22",
+     1000000.0,
+     924481.66
+    ],
+    [
+     "2026-07-29",
+     1000000.0,
+     932801.26
+    ],
+    [
+     "2026-08-05",
+     1000000.0,
+     946802.36
+    ],
+    [
+     "2026-08-14",
+     1000000.0,
+     941357.52
+    ],
+    [
+     "2026-08-21",
+     1000000.0,
+     935980.27
+    ],
+    [
+     "2026-08-28",
+     1000000.0,
+     932124.84
+    ],
+    [
+     "2026-09-04",
+     1000000.0,
+     924177.3
+    ],
+    [
+     "2026-09-11",
+     1000000.0,
+     903446.22
+    ],
+    [
+     "2026-09-21",
+     1000000.0,
+     905542.99
+    ],
+    [
+     "2026-09-28",
+     1000000.0,
+     880888.77
+    ],
+    [
+     "2026-10-06",
+     1000000.0,
+     875545.38
+    ],
+    [
+     "2026-10-13",
+     1000000.0,
+     876593.76
+    ],
+    [
+     "2026-10-21",
+     1000000.0,
+     877845.06
+    ],
+    [
+     "2026-10-28",
+     1000000.0,
+     877912.66
+    ],
+    [
+     "2026-11-04",
+     1000000.0,
+     922621.65
+    ],
+    [
+     "2026-11-13",
+     1000000.0,
+     969393.66
+    ],
+    [
+     "2026-11-20",
+     1000000.0,
+     995028.57
+    ]
+   ]
+  },
+  "HIGH+LOW": {
+   "total_return": -0.10857487541171007,
+   "cagr": -0.11744946997794148,
+   "max_dd": -0.12741964269076222,
+   "trades": 55,
+   "hit_rate": 0.2,
+   "bench_total_return": -0.02117085364381044,
+   "bench_cagr": -0.022992506786366884,
+   "bench_max_dd": -0.14824394945784258,
+   "avg_exposure_positions": 0.8198198198198198,
+   "curve": [
+    [
+     "2025-12-22",
+     1000000.0,
+     1000000.0
+    ],
+    [
+     "2025-12-30",
+     997016.15,
+     991984.87
+    ],
+    [
+     "2026-01-06",
+     997016.15,
+     1001115.99
+    ],
+    [
+     "2026-01-13",
+     997016.15,
+     984578.45
+    ],
+    [
+     "2026-01-21",
+     990996.36,
+     963678.21
+    ],
+    [
+     "2026-01-29",
+     990996.36,
+     971862.4
+    ],
+    [
+     "2026-02-05",
+     990996.36,
+     981940.56
+    ],
+    [
+     "2026-02-12",
+     990996.36,
+     988433.79
+    ],
+    [
+     "2026-02-19",
+     990996.36,
+     975278.17
+    ],
+    [
+     "2026-02-26",
+     990996.36,
+     975954.49
+    ],
+    [
+     "2026-03-06",
+     999083.93,
+     937637.38
+    ],
+    [
+     "2026-03-13",
+     999083.93,
+     888396.63
+    ],
+    [
+     "2026-03-20",
+     993346.33,
+     886299.86
+    ],
+    [
+     "2026-03-30",
+     999266.32,
+     857113.87
+    ],
+    [
+     "2026-04-08",
+     999266.32,
+     918800.06
+    ],
+    [
+     "2026-04-16",
+     999266.32,
+     926477.09
+    ],
+    [
+     "2026-04-23",
+     999266.32,
+     925834.51
+    ],
+    [
+     "2026-04-30",
+     999266.32,
+     919916.15
+    ],
+    [
+     "2026-05-11",
+     1011941.08,
+     913456.67
+    ],
+    [
+     "2026-05-18",
+     1011941.08,
+     904934.17
+    ],
+    [
+     "2026-05-25",
+     1011941.08,
+     919848.45
+    ],
+    [
+     "2026-06-02",
+     999358.49,
+     899658.38
+    ],
+    [
+     "2026-06-09",
+     997202.44,
+     892421.13
+    ],
+    [
+     "2026-06-16",
+     997230.18,
+     918766.31
+    ],
+    [
+     "2026-06-23",
+     1006645.89,
+     915857.81
+    ],
+    [
+     "2026-07-01",
+     1000917.3,
+     922824.56
+    ],
+    [
+     "2026-07-08",
+     989066.14,
+     918833.91
+    ],
+    [
+     "2026-07-15",
+     994892.66,
+     925496.3
+    ],
+    [
+     "2026-07-22",
+     994032.3,
+     924481.66
+    ],
+    [
+     "2026-07-29",
+     1003843.67,
+     932801.26
+    ],
+    [
+     "2026-08-05",
+     996641.88,
+     946802.36
+    ],
+    [
+     "2026-08-14",
+     987998.9,
+     941357.52
+    ],
+    [
+     "2026-08-21",
+     999263.86,
+     935980.27
+    ],
+    [
+     "2026-08-28",
+     985602.93,
+     932124.84
+    ],
+    [
+     "2026-09-04",
+     955247.48,
+     924177.3
+    ],
+    [
+     "2026-09-11",
+     945130.34,
+     903446.22
+    ],
+    [
+     "2026-09-21",
+     928656.78,
+     905542.99
+    ],
+    [
+     "2026-09-28",
+     907310.92,
+     880888.77
+    ],
+    [
+     "2026-10-06",
+     902812.84,
+     875545.38
+    ],
+    [
+     "2026-10-13",
+     895775.02,
+     876593.76
+    ],
+    [
+     "2026-10-21",
+     891425.12,
+     877845.06
+    ],
+    [
+     "2026-10-28",
+     891425.12,
+     877912.66
+    ],
+    [
+     "2026-11-04",
+     891425.12,
+     922621.65
+    ],
+    [
+     "2026-11-13",
+     891425.12,
+     969393.66
+    ],
+    [
+     "2026-11-20",
+     891425.12,
+     995028.57
+    ]
+   ]
+  }
+ },
+ "ranked_portfolio": {
+  "score": "fwd_mid",
+  "blend": "mom_12_1",
+  "n": 10,
+  "every": 20,
+  "buffer": 2.0,
+  "cost_round_trip": 0.004,
+  "start": "2025-12-22",
+  "end": "2026-11-20",
+  "total_return": 0.16214247365743817,
+  "cagr": 0.1791784632422304,
+  "max_dd": -0.16586827905893353,
+  "n_rebalances": 11,
+  "avg_turnover": 0.6719728411574979,
+  "avg_names_replaced": 6.6,
+  "trades": 186,
+  "regime_filter": false,
+  "weight": "equal",
+  "sector_cap": 0,
+  "risk_off_rebalances": 0,
+  "thin_dates_skipped": 0,
+  "universe_eq": {
+   "total_return": 0.039821707403292717,
+   "cagr": 0.043761548222085,
+   "max_dd": -0.132046569280455,
+   "avg_turnover": 0.1277051077994084
+  },
+  "excess_cagr_vs_universe": 0.1354169150201454,
+  "hedged_universe": {
+   "cagr": 0.1368760986068771,
+   "vol": 0.12942156055353482,
+   "sharpe": 1.0558026309518187,
+   "t": 0.9924193311876609,
+   "max_dd": -0.08481916257370858,
+   "avg_beta": 1.0,
+   "days": 220
+  },
+  "index": {
+   "total_return": -0.004971426861124284,
+   "cagr": -0.005451579213373914,
+   "max_dd": -0.14824394945784258
+  },
+  "excess_cagr_vs_index": 0.18463004245560433,
+  "hedged_index": {
+   "cagr": 0.04243580932409685,
+   "vol": 0.20291027024396238,
+   "sharpe": 0.30602059672545656,
+   "t": 0.14964034046798963,
+   "max_dd": -0.20530373698728432,
+   "avg_beta": 1.4911960133103819,
+   "days": 160
+  },
+  "beta": 1.2079935950806164,
+  "alpha_per_year": 0.19013613424307468,
+  "alpha_t": 1.0031861231736088,
+  "vol": 0.24658132706167982,
+  "index_vol": 0.1386483642934502
+ },
+ "gate": {
+  "v1.0": {
+   "hit_rate_high>=55%": false,
+   "beats_nifty_after_costs": true,
+   "drawdown_below_nifty": true,
+   "calibration_error<5pp": true,
+   "n_high>=30": false
+  },
+  "v1.0_pass": false,
+  "v1.1": {
+   "n_signals>=100": false,
+   "expectancy_lower_bound>0": false,
+   "calibration_error<5pp": true,
+   "beats_nifty_risk_adjusted": false
+  },
+  "v1.1_pass": false
+ },
+ "feature_importance": {
+  "vix_pct": 0.2712,
+  "idx_ret_20": 0.175,
+  "vol_ratio": 0.0477,
+  "ret_120": 0.0437,
+  "ret_60": 0.0418,
+  "atr_pct_xr": 0.0311,
+  "deliv_z": 0.0279,
+  "xs_rank_60": 0.0241,
+  "mom_12_1": 0.0234,
+  "idx_above_ma200": 0.0228,
+  "ret_120_xr": 0.0219,
+  "deliv_z_xr": 0.02
+ },
+ "lock_start": "2025-12-04",
+ "data_end": "2026-11-25"
+}
