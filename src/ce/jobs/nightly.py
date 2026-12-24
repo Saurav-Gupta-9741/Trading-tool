@@ -280,7 +280,13 @@ def write_page(s: Settings, source: str | list | None = None, as_of: pd.Timestam
     mk = [market_payload(s, x, as_of if x == source else None, data if x == source else None) for x in srcs]
     mk += [historical_payload(s, x) for x in HISTORICAL_MARKETS
            if (s.reports_dir / str(MARKETS[x].get("past_test") or "-")).exists() or (s.data_dir / "clean" / x).exists()]
-    return simple_page.write(simple_page.page(mk), out or s.reports_dir / "today.html")
+    try:
+        from ce.plans import sip as sip_plan
+        sip = sip_plan.plan_payload(s.data_dir)
+    except Exception as e:  # the SIP tab must never stop the daily page
+        log.warning("SIP tab skipped: %s", e)
+        sip = None
+    return simple_page.write(simple_page.page(mk, sip=sip), out or s.reports_dir / "today.html")
 
 
 def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False) -> dict:
