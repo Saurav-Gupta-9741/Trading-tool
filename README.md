@@ -523,6 +523,11 @@ python -m pytest tests/kits    # tricky-case test kits only
 ce stress --oos data/v6_oos.parquet --out reports/stress.json   # results in past crises
 ```
 
+**Autopilot** (`ce autopilot --live-dir <folder>`, pretend money only): the daily run against a live folder, a
+challenger model with its own pretend account, a switch rule (30+ closed live trades beating the current model and the
+index after costs), switch back, and a running idea count that makes the backtest bar stricter. Setup from a new
+machine, weekly steps, safety rules and the ordered idea list: [docs/AUTOPILOT.md](docs/AUTOPILOT.md).
+
 **Daily run with the mirrors**: see [docs/DAILY_RUN.md](docs/DAILY_RUN.md) for the commands in order, the times and
 what each step writes. In short: clone the India bhavcopy mirror and the US stocks mirror once, set `CE_MIRROR` and
 `CE_US_MIRROR`, and run `scripts/daily.sh` (the same as `ce daily`) each weekday morning IST. Per market it rebuilds the panel, resolves older
@@ -555,6 +560,7 @@ src/ce/ledger      hash-chained prediction ledger
 src/ce/learning    nightly learning loop, decay test
 src/ce/jobs        nightly job (per market), phone page and replay
 docs/DAILY_RUN.md  what a scheduled daily run needs
+docs/AUTOPILOT.md  `ce autopilot`: daily run plus a once-a-week improvement step, challenger model, idea counter
 src/ce/app         Streamlit dashboard
 config/            Nifty 100 sector map (verify against NSE's list; see config/README.md)
 tests/             leakage canary, look-ahead, labels, walk-forward, costs, ledger, risk limits, nightly loop,

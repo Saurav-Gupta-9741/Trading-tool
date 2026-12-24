@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import subprocess
 import sys
 from dataclasses import replace
@@ -53,6 +54,20 @@ def main(argv=None):
                          help="money in the paper account, in each market's own currency (default: config/risk.toml)")
         sp_.add_argument("--max-loss", default=None,
                          help="most one stop-out may lose: an amount (500) or a share of the account (1%%)")
+    ap_ = sub.add_parser("autopilot", help="daily run plus the once-a-week improvement step against a live folder "
+                                           "(pretend money only; docs/AUTOPILOT.md)")
+    ap_.add_argument("action", nargs="?", default="run",
+                     choices=["run", "status", "init", "record-idea", "set-challenger", "switch-back"])
+    ap_.add_argument("--live-dir", default=os.environ.get("CE_LIVE_DIR"),
+                     help="folder with ledger/, models/, cards/ and autopilot_state.json (default: $CE_LIVE_DIR)")
+    ap_.add_argument("--no-update", action="store_true", help="use the data already on disk (no mirror pull)")
+    ap_.add_argument("--markets", nargs="*", default=None, help="default: nse_mirror world_us world_crypto")
+    ap_.add_argument("--daily-only", action="store_true", help="skip the weekly part even when it is due")
+    ap_.add_argument("--market", default=None, help="set-challenger / switch-back: the market")
+    ap_.add_argument("--model", default=None, help="set-challenger: the model id (must be in the registry)")
+    ap_.add_argument("--plan", default=None, help="record-idea: the plan file, written before the run")
+    ap_.add_argument("--variants", type=int, default=1, help="record-idea: pre-declared variants in the plan")
+    ap_.add_argument("--reason", default="", help="switch-back / record-idea: a short note")
     vl = sub.add_parser("verify-ledger", help="check the hash chain of every ledger file (or one market's)")
     vl.add_argument("--source", default=None, help="only this market's ledger (default: all ledger*.jsonl files)")
     wk = sub.add_parser("weekly")
@@ -132,6 +147,8 @@ def main(argv=None):
         print(json.dumps(res, indent=1, default=str))
         print(f"Page: {res['page']}")
         sys.exit(0 if res["ok"] else 1)
+    elif a.cmd == "autopilot":
+        _autopilot(a, s)
     elif a.cmd == "page":
         from ce.jobs.nightly import write_page
 
@@ -191,6 +208,58 @@ def main(argv=None):
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(rep, indent=1, default=str))
         print(stress_table_text(rep))
+
+
+def _autopilot(a, s):
+    from datetime import date
+
+    from ce.autopilot import challenger as C
+    from ce.autopilot import run as R
+    from ce.autopilot import state as S
+    from ce.ledger.ledger import Ledger
+
+    if not a.live_dir:
+        sys.exit("ce autopilot needs --live-dir (or CE_LIVE_DIR): the folder with ledger/, models/ and cards/")
+    live = Path(a.live_dir)
+    today = str(date.today())
+    if a.action == "run":
+        res = R.autopilot(live, s, a.markets, update=not a.no_update, daily_only=a.daily_only)
+        print(json.dumps(res, indent=1, default=str))
+        sys.exit(0 if res["ok"] else 1)
+    if a.action == "init":
+        if S.state_path(live).exists():
+            sys.exit(f"{S.state_path(live)} already exists; it is never reset")
+        print(S.save(live, S.default_state(today)))
+        return
+    st = S.load(live)
+    if a.action == "status":
+        print(json.dumps({k: v for k, v in st.items() if k != "ideas_tried_how"}, indent=1, default=str))
+        print("weekly part due:", S.improvement_due(st, today))
+        return
+    if a.action == "record-idea":
+        if not a.plan:
+            sys.exit("record-idea needs --plan (the plan file, written before the run)")
+        S.record_idea(st, a.plan, a.variants, a.reason, today, root=ROOT)
+        S.save(live, st)
+        print(f"ideas tried: {st['ideas_tried']}")
+        return
+    if not a.market:
+        sys.exit(f"{a.action} needs --market")
+    lg = Ledger(R.live_settings(live, s).for_market(a.market).ledger_path)
+    if a.action == "set-challenger":
+        if not a.model:
+            sys.exit("set-challenger needs --model")
+        try:
+            ev = C.set_challenger(lg, st, a.market, a.model, today)
+        except (KeyError, ValueError) as e:
+            sys.exit(f"refused: {e}")
+    else:
+        try:
+            ev = C.switch_back(lg, st, a.market, a.reason, today)
+        except ValueError as e:
+            sys.exit(f"refused: {e}")
+    S.save(live, st)
+    print(json.dumps(ev, indent=1, default=str))
 
 
 if __name__ == "__main__":

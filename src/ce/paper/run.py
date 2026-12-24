@@ -80,7 +80,9 @@ def market_step(source: str, s: Settings, data: dict, day: pd.Timestamp, ledger:
         cards = json.loads(cf.read_text())
     prices = data["prices"]
     sig = account.signals_from_ranked(ranked, cards, atr_on(prices, day), cfg)
-    res = account.run_day(ledger, prices, sig, day, cfg, source, data.get("index"))
+    from ce.autopilot.models import baseline_model
+
+    res = account.run_day(ledger, prices, sig, day, cfg, source, data.get("index"), model_id=baseline_model(source))
     res["ranked_today"] = bool(ranked)
     if out_dir is not None:
         out_dir.mkdir(parents=True, exist_ok=True)

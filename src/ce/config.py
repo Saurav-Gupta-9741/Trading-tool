@@ -36,6 +36,9 @@ class Settings:
     # Market of the live loop ("" = the original single-market layout). Set by ``for_market``: each market then has
     # its own ledger, live model and cards, so India and the US never share a model, a retrain date or a track record.
     market: str = ""
+    # Where the live models live (None = data_dir/models). `ce autopilot --live-dir` points it at the live folder, so
+    # the clean price data can stay in data_dir while ledgers, models and cards are read and written in the live folder.
+    model_root: Path | None = None
 
     # --- universe
     universe_size: int = 100            # point-in-time top-N by traded value
@@ -200,7 +203,8 @@ class Settings:
 
     @property
     def model_dir(self) -> Path:
-        return self.data_dir / "models" / self.market if self.market else self.data_dir / "models"
+        root = self.model_root if self.model_root is not None else self.data_dir / "models"
+        return root / self.market if self.market else root
 
     @property
     def cards_dir(self) -> Path:

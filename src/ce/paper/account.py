@@ -271,7 +271,7 @@ def _close_positions(ledger: Ledger, stt: dict, prices: pd.DataFrame, cal: pd.Da
 
 
 def _log_orders(ledger: Ledger, stt: dict, prices: pd.DataFrame, signals: list[dict], day, cfg: PaperConfig,
-                  account: str, market: str, future_known: bool = False) -> int:
+                  account: str, market: str, future_known: bool = False, model_id: str | None = None) -> int:
     ds = str(pd.Timestamp(day).date())
     if any(o["payload"]["signal_date"] == ds for o in stt["orders"]):
         return 0                                         # this day was already run: no second set of orders
@@ -298,45 +298,52 @@ def _log_orders(ledger: Ledger, stt: dict, prices: pd.DataFrame, signals: list[d
             "rank": sg.get("rank"), "signal_close": sg.get("signal_close"), "hold_days": cfg.hold_days,
             "max_loss": ml, "cost_round_trip": cfg.cost_round_trip, "watch_only": cfg.watch_only,
             "fill_rule": "first open after this line was logged, after the signal day",
-            "result_known": False, "disclaimer": DISCLAIMER}, ts=_now())
+            "result_known": False, **({"model_id": model_id} if model_id else {}), "disclaimer": DISCLAIMER},
+            ts=_now())
         cash -= budget
         held.add(sg["symbol"])
         n += 1
     return n
 
 
-def ensure_start(ledger: Ledger, day, cfg: PaperConfig, market: str, account: str = TOOL) -> dict:
+def ensure_start(ledger: Ledger, day, cfg: PaperConfig, market: str, account: str = TOOL,
+                 model_id: str | None = None) -> dict:
     st = _events(ledger, "paper_start", account)
     if st:
         return st[0]["payload"]
     p = {"account": account, "market": market, "start_date": str(pd.Timestamp(day).date()),
          "start_cash": cfg.start_cash, "config": asdict(cfg), "watch_only": cfg.watch_only,
          "note": "Pretend money only. No broker, no real orders.", "disclaimer": DISCLAIMER}
+    if model_id:
+        p["model_id"] = model_id
     ledger.append("paper_start", p)
     return p
 
 
 def run_day(ledger: Ledger, prices: pd.DataFrame, signals: list[dict], day, cfg: PaperConfig, market: str,
-            index: pd.DataFrame | None = None) -> dict:
-    """One daily step of the pretend account (fills, exits, new orders, the index SIP), then its summary."""
+            index: pd.DataFrame | None = None, account: str = TOOL, model_id: str | None = None) -> dict:
+    """One daily step of the pretend account (fills, exits, new orders, the index SIP), then its summary.
+    ``account`` names the account in the ledger: ``tool`` for the current model's original account, another name
+    (``model:<id>``) for a challenger running beside it; ``model_id`` is written on its start and order lines. The
+    index SIP runs with the ``tool`` account only."""
     prices = prices.assign(date=pd.to_datetime(prices["date"]))
     future_known = bool((prices["date"] > pd.Timestamp(day)).any())
     prices = prices[prices["date"] <= pd.Timestamp(day)]
     cal = _calendar(prices)
-    if not signals and not _events(ledger, "paper_start", TOOL):
+    if not signals and not _events(ledger, "paper_start", account):
         return {"started": False, "as_of": str(pd.Timestamp(day).date()), "watch_only": cfg.watch_only,
                 "today": {"orders": 0, "fills": 0, "closes": 0, "sip_buys": 0}, "disclaimer": DISCLAIMER}
-    ensure_start(ledger, day, cfg, market)
-    stt = state(ledger)
-    filled = _fill_pending(ledger, stt, prices, cal, cfg, TOOL)
-    stt = state(ledger)
-    closed = _close_positions(ledger, stt, prices, cal, cfg, TOOL, day)
-    stt = state(ledger)
-    placed = _log_orders(ledger, stt, prices, signals, day, cfg, TOOL, market, future_known)
+    ensure_start(ledger, day, cfg, market, account, model_id)
+    stt = state(ledger, account)
+    filled = _fill_pending(ledger, stt, prices, cal, cfg, account)
+    stt = state(ledger, account)
+    closed = _close_positions(ledger, stt, prices, cal, cfg, account, day)
+    stt = state(ledger, account)
+    placed = _log_orders(ledger, stt, prices, signals, day, cfg, account, market, future_known, model_id)
     sip_buys = 0
-    if index is not None and len(index) and not cfg.watch_only:
+    if account == TOOL and index is not None and len(index) and not cfg.watch_only:
         sip_buys = sip_step(ledger, index, day, cfg, market)
-    out = summary(ledger, prices, day, cfg, index)
+    out = summary(ledger, prices, day, cfg, index if account == TOOL else None, account)
     out.update({"today": {"orders": placed, "fills": filled, "closes": closed, "sip_buys": sip_buys}})
     return out
 
@@ -379,8 +386,9 @@ def sip_step(ledger: Ledger, index: pd.DataFrame, day, cfg: PaperConfig, market:
 
 # ----------------------------------------------------------------------------------------------- summary
 
-def summary(ledger: Ledger, prices: pd.DataFrame, day, cfg: PaperConfig, index: pd.DataFrame | None = None) -> dict:
-    stt = state(ledger)
+def summary(ledger: Ledger, prices: pd.DataFrame, day, cfg: PaperConfig, index: pd.DataFrame | None = None,
+            account: str = TOOL) -> dict:
+    stt = state(ledger, account)
     start = stt["start"]
     if not start:
         return {"started": False}

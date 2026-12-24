@@ -7,7 +7,9 @@ opened in append mode. Outcomes and post-mortems are new events that point at a 
 
 Event kinds: prediction, outcome, model_change, postmortem, final_check, note, ranking (the day's ranked top-n list)
 and ranking_outcome (its result once the holding window has passed); paper_start, paper_order, paper_fill, paper_close
-and paper_sip are the pretend account's lines (ce.paper.account; no broker, no real orders).
+and paper_sip are the pretend account's lines (ce.paper.account; no broker, no real orders). model_ranking is the day's
+list of a model other than the market's original one (a challenger, or a model that replaced the original), tagged
+with its model_id (ce.autopilot); its pretend account's lines carry account "model:<id>".
 """
 from __future__ import annotations
 
@@ -21,7 +23,9 @@ from pathlib import Path
 GENESIS = "0" * 64
 KINDS = {"prediction", "outcome", "model_change", "postmortem", "final_check", "note", "ranking", "ranking_outcome",
          # the pretend account (ce.paper.account): no broker, no real orders
-         "paper_start", "paper_order", "paper_fill", "paper_close", "paper_sip"}
+         "paper_start", "paper_order", "paper_fill", "paper_close", "paper_sip",
+         # a challenger's (or a replacement model's) daily list, tagged with its model_id (ce.autopilot)
+         "model_ranking"}
 
 
 def _canon(d: dict) -> str:

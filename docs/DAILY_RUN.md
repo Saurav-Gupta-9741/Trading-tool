@@ -1,7 +1,8 @@
 # The daily paper-trading run
 
 What a scheduled daily run needs, in order, and what it writes. Research only, not investment advice. Paper trading
-only: there is no broker code and no real money anywhere in this project.
+only: there is no broker code and no real money anywhere in this project. To run it against a live folder with a
+challenger model and a weekly improvement step, use `ce autopilot` (docs/AUTOPILOT.md).
 
 ## Every day, in 5 steps
 
