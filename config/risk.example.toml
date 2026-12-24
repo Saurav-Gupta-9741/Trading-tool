@@ -5,6 +5,7 @@
 
 # account_size = 10000
 # max_loss_per_trade = "1%"
+# paper_start_cash = 100000   # the pretend account's starting money (default 100,000 in each market's currency)
 
 [nse_mirror]          # India, in rupees
 # account_size = 500000

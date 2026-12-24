@@ -165,3 +165,22 @@ the old data and model) is kept as it was and still verifies; the per-market led
 - **US survivorship.** The US files hold only stocks still listed when the dataset was made.
 - **Paper record is young.** No card or ranked list has finished its 20 sessions yet; the first can be scored once the
   data passes about 4 Jan 2027 (India) and 11 Jan 2027 (US). A meaningful record needs a few hundred finished trades.
+
+## Pretend account (paper money, no real orders)
+
+`ce daily` also runs a pretend account per market (`ce.paper.account`, `ce.paper.run`). There is no broker
+connection and no order code that talks to any exchange or broker: an order is a `paper_order` line in the market's
+ledger, written before its result is known, and a fill is a price read back from the daily file.
+
+* Start: `paper_start_cash` in config/risk.toml (default 100,000 in the market's currency), logged once.
+* Each run: equal-weight orders for the day's top 10 names not already held (account value / 10, capped by free
+  cash), cut to the user's `max_loss_per_trade` if set. Stop and target from the card, else 1 and 2 average daily
+  ranges around the close. Fill at the first open after the order line was logged (plus half of 0.3% costs; crypto
+  0.4%); no fill if that open is already past the stop or the target. Exit at the stop, the target (one day touching
+  both counts as the stop) or the open 20 sessions after the fill. `paper_fill` and `paper_close` lines follow.
+* A second run on the same day adds nothing. Prices more than 4 days old get no new live picks (and so no orders).
+* Index SIP: start cash / 12 into the index on the first session of each month (`paper_sip`), compared on the page
+  with the tool's account and with holding the index from the same start. Below 30 closed trades: "Too early to judge".
+* Crypto is watch only: the monthly rank model's top 5 (fitted on research rows; the last 12 months stay locked)
+  with its own pretend account in ledger_world_crypto.jsonl, shown in the "Crypto (watch only)" tab, never as picks.
+  `python -m ce.data.world_crypto RAW_DIR --daily` adds the newest daily Binance files before the monthly file exists.

@@ -528,8 +528,10 @@ def _paper_account(m: dict) -> str:
     cur, loc = m.get("currency") or "", m.get("locale") or "en-US"
     out = [f'<section class="paper" aria-label="{_e(PAPER_LABEL)}"><h3>{_e(PAPER_LABEL)}</h3>']
     if not A.get("started"):
-        out.append('<p>The pretend account has not started yet. It starts with the first daily run.</p>'
-                   f'<p class="early">{_e("Too early to judge")}: no trade has closed yet.</p></section>')
+        if not A:           # never run for this market: nothing to show
+            return ""
+        out.append("<p>The pretend account has not started yet. It starts with the first daily top 10 list "
+                   "logged with fresh prices.</p></section>")
         return "".join(out)
     T = A.get("tool") or {}
     watch = bool(A.get("watch_only"))
