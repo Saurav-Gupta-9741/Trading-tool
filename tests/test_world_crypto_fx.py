@@ -85,6 +85,14 @@ def test_build_crypto_keeps_delisted(tmp_path):
     assert json.loads(d["source"]["checks"].iat[0])["candidates_ended_early"] == 1
 
 
+def test_crypto_split_gaps():
+    d = list(pd.bdate_range("2022-10-03", periods=20)) + list(pd.bdate_range("2023-09-01", periods=5))
+    df = pd.DataFrame({"date": d, "symbol": "FTT", "close": 1.0})
+    segs = wc.split_gaps(df)
+    assert [s["symbol"].iat[0] for s in segs] == ["FTT", "FTT-2"] and [len(s) for s in segs] == [20, 5]
+    assert wc.split_gaps(df.iloc[:0]) == []
+
+
 # ---------------------------------------------------------------- FX
 def _fx_json(path, start, end, rates: dict, base="USD", skip=None):
     days = pd.bdate_range(start, end)

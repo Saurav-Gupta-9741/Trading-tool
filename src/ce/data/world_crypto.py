@@ -16,6 +16,8 @@ Calendar: crypto trades every day. The model counts bars (21 bars = one month, 2
 folded away (``weekdays_only``): Saturday and Sunday rows are dropped, and Monday's open (00:00 UTC Monday) already
 carries the weekend move as the gap from Friday's close. No return is lost; weekend highs/lows and volume are.
 
+A hole of more than 10 days in a pair's bars splits it into two symbols (SYM, SYM-2), so no return spans it.
+
 Stablecoins, fiat pairs and leveraged tokens are not candidates (they are not "coins to rank").
 
 Run: ``python -m ce.data.world_crypto RAW_DIR [--download]`` (downloads into RAW_DIR, then builds and saves
@@ -161,6 +163,20 @@ def download(raw_dir: Path, symbols: list[str] | None = None, first: str = FIRST
     return {sy: len(list((raw_dir / sy).glob("*.zip"))) for sy in symbols if (raw_dir / sy).exists()}
 
 
+MAX_GAP_DAYS = 10  # a longer hole in a pair's files (FTT: Nov 2022 -> Sep 2023) splits it into two symbols
+
+
+def split_gaps(df: pd.DataFrame, max_gap_days: int = MAX_GAP_DAYS) -> list[pd.DataFrame]:
+    """Split a clean frame where bars pause for more than ``max_gap_days`` calendar days, so that no return is measured
+    across the pause: segments get symbols SYM, SYM-2, ..."""
+    if df.empty:
+        return []
+    seg = (df["date"].diff().dt.days > max_gap_days).cumsum().to_numpy()
+    sym = df["symbol"].iat[0]
+    return [df[seg == k].assign(symbol=sym if k == 0 else f"{sym}-{k + 1}").reset_index(drop=True)
+            for k in range(int(seg.max()) + 1)]
+
+
 def read_symbol(folder: Path) -> tuple[pd.DataFrame | None, int]:
     """All monthly zips of one symbol folder -> clean weekday rows (``world.clean_price_frame``) and rows dropped."""
     parts = []
@@ -176,10 +192,11 @@ def read_symbol(folder: Path) -> tuple[pd.DataFrame | None, int]:
     return weekdays_only(df), dropped
 
 
-def build(raw_dir: Path, start: str = "2017-08-01", end: str | None = None, top: int = 40, min_days: int = 780,
+def build(raw_dir: Path, start: str = "2017-08-01", end: str | None = None, top: int = 40, min_days: int = 260,
           rank_days: int = 252, region: str = "world_crypto") -> dict:
-    """Read every symbol folder under ``raw_dir`` and build the region (pool: at least ``min_days`` weekday rows,
-    about 3 years, and in the trailing top ``top`` by traded value on some day)."""
+    """Read every symbol folder under ``raw_dir`` and build the region (pool: at least ``min_days`` weekday rows and
+    in the trailing top ``top`` by traded value on some day). The default 260 rows equals the engine's own age rule:
+    a longer minimum TOTAL history would drop coins that died young (LUNA, FTT, ...), a survivorship look-ahead."""
     frames, dropped, n = [], 0, 0
     for d in sorted(p for p in Path(raw_dir).iterdir() if p.is_dir()):
         base = d.name.removesuffix("USDT")
@@ -189,7 +206,7 @@ def build(raw_dir: Path, start: str = "2017-08-01", end: str | None = None, top:
         df, nd = read_symbol(d)
         dropped += nd
         if df is not None and len(df):
-            frames.append(df)
+            frames += split_gaps(df)
     if not frames:
         raise FileNotFoundError(f"no Binance kline zips under {raw_dir}")
     archive_last = max(f["date"].max() for f in frames)
@@ -215,7 +232,7 @@ def main(argv=None):
     ap.add_argument("--download", action="store_true")
     ap.add_argument("--source", default="world_crypto")
     ap.add_argument("--top", type=int, default=40)
-    ap.add_argument("--min-days", type=int, default=780)
+    ap.add_argument("--min-days", type=int, default=260)
     ap.add_argument("--end", default=None)
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")

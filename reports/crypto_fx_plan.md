@@ -11,8 +11,9 @@ Does the monthly rank model (src/ce/models/monthly_rank.py, unchanged) pick bett
 
 - Crypto: Binance public bulk daily klines (data.binance.vision), USDT pairs, Aug 2017 onwards. Candidates are coins
   that were large on Binance at some point since 2017, delisted ones included where the archive keeps them
-  (survivorship); stablecoins, fiat pairs and leveraged tokens are excluded. Pool = coins with at least 3 years of rows
-  that ranked in the trailing top 40 by traded value on some day (point in time). Weekends are folded into Monday's
+  (survivorship); stablecoins, fiat pairs and leveraged tokens are excluded. Pool = coins with at least 260 weekday
+  rows (about 1 year, the engine's own min_history) that ranked in the trailing top 40 by traded value on some day
+  (point in time). See the amendment below on why not 3 years. Weekends are folded into Monday's
   open (weekday bars only) so that 21 bars stay about one month and 252 bars about one year, as the model assumes; no
   return is lost (Friday close to Monday 00:00 UTC open is the weekend gap).
 - FX: ECB euro foreign exchange reference rates via api.frankfurter.dev, re-based to USD. Each currency's price is its
@@ -53,3 +54,14 @@ model-minus-momentum t on 20-day blocks.
   high/low are the max/min of the previous and current close.
 - The engine's bad-tick filter (unexplained jumps above 35% in log terms) was built for stocks; real crypto jumps may
   be treated as bad prints.
+
+## Amendment (24 Dec 2026, after building the data, BEFORE any model run)
+
+The brief asked for coins with at least 3 years of history. Building the pool that way dropped every coin that died
+within 3 years of listing (LUNA, FTT, BCC, BTT, SRM, NANO, ...): requiring a coin's TOTAL history to be long is
+knowing its future, a survivorship look-ahead, and it flatters the basket and both books. The pool rule is therefore
+at least 260 weekday rows (the same 1-year age the engine already needs before a coin can be traded), which keeps
+those coins. 104 coins enter the pool over 2017-2026; on any day the universe is the trailing top 40 by traded value
+(about 16 names in 2018, 40 from 2020 on). No other setting changes. FX keeps its 780-row rule only as a guard against
+fragments (every currency that ended, e.g. euro joiners and RUB, has more than 3 years of quotes, so nothing is lost
+by it; GRD, quoted only in 2000, drops out).
