@@ -1,0 +1,251 @@
+{
+ "idea_count": 60,
+ "crypto_coins": {
+  "ADA": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "BNB": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "BTC": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "EOS": {
+   "first": "2020-01-01",
+   "last": "2025-05-25",
+   "days": 1957
+  },
+  "ETH": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "LINK": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "LTC": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "TRX": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "XLM": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "XRP": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  },
+  "XTZ": {
+   "first": "2020-01-01",
+   "last": "2025-11-30",
+   "days": 2146
+  }
+ },
+ "crypto_cost_round_trip": 0.0025,
+ "fx_cost_round_trip": 0.0005,
+ "rule_A_intraday_momentum": {
+  "rule": "A",
+  "days": 2146,
+  "first_day": "2020-01-01",
+  "last_day": "2025-11-30",
+  "trades": 23284,
+  "hit_rate": 0.44416766878543207,
+  "avg_trade_after_cost": -0.001985868344884892,
+  "avg_trade_gross": 0.0005141316551151098,
+  "long_trades": 11939,
+  "avg_long_trade_after_cost": -0.0008495296667368541,
+  "strategy": {
+   "cagr": -0.5623327896097016,
+   "max_drawdown": -0.9963773727330077,
+   "vol_ann": 0.45176060401288115,
+   "sharpe_ann": -1.601256793631952,
+   "rows": 2146
+  },
+  "strategy_gross": {
+   "cagr": 0.08569701035364363,
+   "max_drawdown": -0.8052326244829622,
+   "vol_ann": 0.4517376757941088,
+   "sharpe_ann": 0.40719022899402474,
+   "rows": 2146
+  },
+  "baseline_always_long": {
+   "cagr": -0.476733585940327,
+   "max_drawdown": -0.992018071370544,
+   "vol_ann": 0.5580267138579318,
+   "sharpe_ann": -0.8788452994861021,
+   "rows": 2146
+  },
+  "baseline_trades": 23417,
+  "baseline_hit_rate": 0.4555664688047145,
+  "baseline_avg_trade_after_cost": -0.0013272659925673274,
+  "buy_and_hold": {
+   "cagr": 0.4974644186622481,
+   "max_drawdown": -0.8164041987993037,
+   "vol_ann": 0.7701191291146556,
+   "sharpe_ann": 0.9210558845846697,
+   "rows": 2146
+  },
+  "vs_basket": {
+   "alpha_per_row": -0.001995183981335812,
+   "beta": 0.0068479643119051786,
+   "t": -3.5169429236988723,
+   "rows": 2146
+  },
+  "vs_baseline_t": -0.7579167736625717,
+  "deflated_sharpe": {
+   "ok": false,
+   "deflated_sharpe": 3.929780593188701e-07,
+   "bar": 0.95,
+   "luck_bar_sharpe_per_block": 0.22779933502371985,
+   "sharpe_per_block": -0.32877050108607464,
+   "n_trials": 60,
+   "periods": 107,
+   "sr_var": 0.009433962264150943
+  },
+  "pass": false
+ },
+ "rule_B_weekend_reversal": {
+  "rule": "B",
+  "days": 2146,
+  "first_day": "2020-01-01",
+  "last_day": "2025-11-30",
+  "trades": 3302,
+  "hit_rate": 0.4791035735917626,
+  "avg_trade_after_cost": -0.002907787439671143,
+  "avg_trade_gross": -0.0004077874396711416,
+  "long_trades": 1617,
+  "avg_long_trade_after_cost": -0.0014107243026467969,
+  "strategy": {
+   "cagr": -0.16606586127663925,
+   "max_drawdown": -0.7018259462890839,
+   "vol_ann": 0.2499926082701158,
+   "sharpe_ann": -0.6037301271226901,
+   "rows": 2146
+  },
+  "strategy_gross": {
+   "cagr": -0.05119708206903717,
+   "max_drawdown": -0.468330515490339,
+   "vol_ann": 0.24925073861017702,
+   "sharpe_ann": -0.0892595934962306,
+   "rows": 2146
+  },
+  "baseline_always_long": {
+   "cagr": -0.10096245724816322,
+   "max_drawdown": -0.7686682048568861,
+   "vol_ann": 0.33152307935919884,
+   "sharpe_ann": -0.15420313350338144,
+   "rows": 2146
+  },
+  "baseline_trades": 3339,
+  "baseline_hit_rate": 0.47648996705600477,
+  "baseline_avg_trade_after_cost": -0.0009562771778735161,
+  "buy_and_hold": {
+   "cagr": 0.4974644186622481,
+   "max_drawdown": -0.8164041987993037,
+   "vol_ann": 0.7701191291146556,
+   "sharpe_ann": 0.9210558845846697,
+   "rows": 2146
+  },
+  "vs_basket": {
+   "alpha_per_row": -0.0004808803307275899,
+   "beta": 0.034671454351653266,
+   "t": -1.788709064755292,
+   "rows": 2146
+  },
+  "vs_baseline_t": -0.6687535718855431,
+  "deflated_sharpe": {
+   "ok": false,
+   "deflated_sharpe": 0.0001343961472292861,
+   "bar": 0.95,
+   "luck_bar_sharpe_per_block": 0.22779933502371985,
+   "sharpe_per_block": -0.17448371369214422,
+   "n_trials": 60,
+   "periods": 107,
+   "sr_var": 0.009433962264150943
+  },
+  "pass": false
+ },
+ "fx_carry_g10": {
+  "first_row": "2001-02-02",
+  "last_row": "2025-12-23",
+  "rows": 6372,
+  "rebalances": 49,
+  "months": 299,
+  "hit_rate_months": 0.5919732441471572,
+  "avg_month_after_cost": 0.0027745659413004656,
+  "turnover_per_year": 1.4197469746974696,
+  "carry": {
+   "cagr": 0.030400486006963545,
+   "max_drawdown": -0.365240923221935,
+   "vol_ann": 0.089161885607352,
+   "sharpe_ann": 0.38055983973809154,
+   "rows": 6372
+  },
+  "carry_spot_only": {
+   "cagr": -0.00011690400066721729,
+   "max_drawdown": -0.4093629996692495,
+   "vol_ann": 0.08912069508636966,
+   "sharpe_ann": 0.043335879960544846,
+   "rows": 6372
+  },
+  "momentum_12_1": {
+   "cagr": -0.0004760659138675072,
+   "max_drawdown": -0.4619099874667174,
+   "vol_ann": 0.08299859474632897,
+   "sharpe_ann": 0.035797838757366446,
+   "rows": 6372
+  },
+  "momentum_turnover_per_year": 10.581133113311331,
+  "buy_and_hold": {
+   "cagr": 0.00827242152609342,
+   "max_drawdown": -0.38696240845808505,
+   "vol_ann": 0.08128703487666607,
+   "sharpe_ann": 0.14197723012890803,
+   "rows": 6372
+  },
+  "interest_part_ann": 0.030069309153216688,
+  "vs_basket": {
+   "alpha_per_row": 0.00011492749669686984,
+   "beta": 0.3904184580217795,
+   "t": 1.787519771292124,
+   "rows": 6372
+  },
+  "vs_momentum_t": 1.2988788831395504,
+  "deflated_sharpe": {
+   "ok": false,
+   "deflated_sharpe": 0.35378161615557246,
+   "bar": 0.95,
+   "luck_bar_sharpe_per_block": 0.13172728886131385,
+   "sharpe_per_block": 0.1090705636289642,
+   "n_trials": 60,
+   "periods": 318,
+   "sr_var": 0.0031545741324921135
+  },
+  "avg_rate_gap_long_minus_short": 3.015444444444445,
+  "positions_last_test_month": {
+   "JPY": -0.3333333333333333,
+   "GBP": 0.3333333333333333,
+   "CHF": -0.3333333333333333,
+   "SEK": -0.3333333333333333,
+   "NOK": 0.3333333333333333,
+   "USD": 0.3333333333333333
+  },
+  "pass": false
+ }
+}
