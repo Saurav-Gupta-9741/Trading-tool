@@ -62,3 +62,35 @@ def test_results_blackout_on_cards(small_market, setup):
     assert blocked["results_due_soon"].all()
     assert (blocked["level"] == "NO TRADE").all()
     assert (blocked["level_before_filters"].to_numpy() == base["level"].to_numpy()).all()
+
+
+def test_stale_prices_get_no_new_live_picks(small_market, setup, tmp_path):
+    """Prices too old for a live pick (their next open is long past): resolving runs, nothing new is predicted."""
+    s, panel, days = setup
+    s2 = replace(s, ledger_path=tmp_path / "ledger.jsonl", reports_dir=tmp_path / "r")
+    lg = Ledger(s2.ledger_path)
+    out = nightly.run_once(small_market, panel, s2, lg, days[-1], s2.reports_dir / "cards", predict=False)
+    assert out.get("stale_data") and out["cards"] == 0
+    assert not list(lg.events("prediction")) and not list(lg.events("ranking"))
+
+
+def test_paper_account_step_on_nightly_ranking(small_market, setup, tmp_path, monkeypatch):
+    """The pretend account reads the logged ranking, logs its orders (never twice) and fills them later."""
+    from ce.paper import account, run as paper_run
+
+    s, panel, days = setup
+    s2 = replace(s, ledger_path=tmp_path / "ledger.jsonl", reports_dir=tmp_path / "r")
+    lg = Ledger(s2.ledger_path)
+    d0 = days[-3]
+    nightly.run_once(small_market, panel, s2, lg, d0, s2.reports_dir / "cards")
+    monkeypatch.setattr(account, "_now", lambda: f"{d0.date()}T23:00:00+00:00")
+    cut = {**small_market, "prices": small_market["prices"][small_market["prices"]["date"] <= d0]}
+    a = paper_run.market_step("nse_mirror", s2, cut, d0, lg, s2.reports_dir / "cards")
+    b = paper_run.market_step("nse_mirror", s2, cut, d0, lg, s2.reports_dir / "cards")
+    assert a["today"]["orders"] == 10 and b["today"]["orders"] == 0
+    d1 = days[-2]
+    cut = {**small_market, "prices": small_market["prices"][small_market["prices"]["date"] <= d1]}
+    c = paper_run.market_step("nse_mirror", s2, cut, d1, lg, s2.reports_dir / "cards")
+    assert c["today"]["fills"] == 10 and c["tool"]["open"] + c["tool"]["closed"] > 0
+    assert c["verdict"] == account.TOO_EARLY and lg.verify().ok
+    assert (s2.reports_dir / "cards" / f"paper_account_{d1.date()}.json").exists()

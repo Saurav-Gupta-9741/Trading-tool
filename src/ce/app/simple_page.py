@@ -73,7 +73,7 @@ def payload(cards: pd.DataFrame | list | None, rep: dict | None, as_of: str | No
             "score": scoreboard(rep)}
 
 
-def page(markets: list[dict], built: str | None = None, sip: dict | None = None) -> dict:
+def page(markets: list[dict], built: str | None = None, sip: dict | None = None, watch: dict | None = None) -> dict:
     """The whole page: one entry per market (each made by ``payload`` plus its name, currency, ranked list and paper
     record). ``built``: the date the page was made, so the page can say how old the prices are. ``sip``: the
     "Monthly investing (SIP)" tab (``ce.plans.sip.plan_payload``), shown last when given."""
@@ -82,6 +82,8 @@ def page(markets: list[dict], built: str | None = None, sip: dict | None = None)
     out = {"markets": markets, "disclaimer": DISCLAIMER, "built": built or str(_dt.date.today())}
     if sip:
         out["sip"] = sip
+    if watch:
+        out["watch"] = watch
     return out
 
 
@@ -517,6 +519,90 @@ def _live(m: dict) -> str:
     return "".join(out) + "</section>"
 
 
+PAPER_LABEL = "Pretend account (paper money, no real orders)"
+
+
+def _paper_account(m: dict) -> str:
+    """The pretend account against a plain index SIP and simply holding the index, from the same start day."""
+    A = m.get("paper_account") or {}
+    cur, loc = m.get("currency") or "", m.get("locale") or "en-US"
+    out = [f'<section class="paper" aria-label="{_e(PAPER_LABEL)}"><h3>{_e(PAPER_LABEL)}</h3>']
+    if not A.get("started"):
+        out.append('<p>The pretend account has not started yet. It starts with the first daily run.</p>'
+                   f'<p class="early">{_e("Too early to judge")}: no trade has closed yet.</p></section>')
+        return "".join(out)
+    T = A.get("tool") or {}
+    watch = bool(A.get("watch_only"))
+    out.append(f"<p>Started {_e(_day(T.get('start_date')))} with {_e(_money(T.get('start_cash'), cur, loc))} of pretend "
+               f"money. Each day it puts equal amounts into the top {_e(A.get('slots'))} names it does not already hold, "
+               f"at the next opening price, and sells at the stop, the target or after {_e(A.get('hold_days'))} trading "
+               f"days, with {_e(_pct(A.get('cost_round_trip'), 1))} costs per round trip. Every order is logged before "
+               "its result is known.</p>")
+    if watch:
+        out.append('<p class="stale">Watch only: this is a pretend account to see how the model would have done. It is '
+                   "not a pick list and nothing here is traded.</p>")
+    rows = [("Tool's paper account", T.get("start_date"), T.get("start_cash"), T.get("value"), T.get("return"))]
+    S, I = A.get("sip"), A.get("index")
+    if S:
+        rows.append((f"Index SIP ({_money(S.get('monthly'), cur, loc)} a month, {S.get('months_bought')} bought so far)",
+                     S.get("start_date"), S.get("start_cash"), S.get("value"), S.get("return")))
+    if I:
+        b = _bench(m)
+        rows.append((f"{b[:1].upper() + b[1:]}, held from the start", I.get("start_date"), T.get("start_cash"),
+                     I.get("value"), I.get("return")))
+    body = "".join(f'<tr><td>{_e(a)}</td><td>{_e(_day(b))}</td><td class="n">{_e(_money(c, cur, loc))}</td>'
+                   f'<td class="n">{_e(_money(d, cur, loc))}</td><td class="n">{_e(_pct(r, 2, True))}</td></tr>'
+                   for a, b, c, d, r in rows)
+    out.append('<div class="tw"><table><thead><tr><th>Account</th><th>Since</th><th class="n">Start money</th>'
+               f'<th class="n">Value now</th><th class="n">Change</th></tr></thead><tbody>{body}</tbody></table></div>')
+    n = int(T.get("closed") or 0)
+    ex = T.get("exits") or {}
+    out.append(f"<p>Trades: <b>{n} closed</b> ({_e(ex.get('target', 0))} at the target, {_e(ex.get('stop', 0))} at the "
+               f"stop, {_e(ex.get('time', 0))} after the time limit), <b>{_e(T.get('open') or 0)} open</b>, "
+               f"{_e(T.get('pending') or 0)} waiting for the next open. Cash: {_e(_money(T.get('cash'), cur, loc))}.</p>")
+    if n:
+        out.append(f"<p>Closed trades that made money after costs: {_e(_pct(T.get('win_rate')))}; average result "
+                   f"{_e(_pct(T.get('avg_ret_net'), 2, True))}.</p>")
+    if A.get("too_early", True):
+        out.append(f'<p class="early">Too early to judge: {n} of the {_e(A.get("min_closed") or 30)} closed trades '
+                   "needed before these numbers mean much (and a few hundred to judge the tool).</p>")
+    else:
+        out.append(f"<p>{_e(A.get('verdict'))}</p>")
+    pos = T.get("positions") or []
+    if pos:
+        pr = "".join(f'<tr><td>{_e(p["symbol"])}</td><td>{_e(_day(p.get("fill_date")))}</td>'
+                     f'<td class="n">{_e(_money(p.get("entry"), cur, loc))}</td>'
+                     f'<td class="n">{_e(_money(p.get("stop"), cur, loc))}</td>'
+                     f'<td class="n">{_e(_money(p.get("target"), cur, loc))}</td>'
+                     f'<td class="n">{_e(_pct(p.get("ret_so_far"), 1, True))}</td></tr>' for p in pos)
+        out.append('<details><summary>Open pretend positions</summary><div class="tw"><table><thead><tr><th>Name</th>'
+                   '<th>Bought</th><th class="n">Price paid</th><th class="n">Stop</th><th class="n">Target</th>'
+                   f'<th class="n">So far</th></tr></thead><tbody>{pr}</tbody></table></div></details>')
+    pend = T.get("pending_orders") or []
+    if pend:
+        out.append("<p>Waiting for the next open: " + _e(", ".join(p["symbol"] for p in pend)) + ".</p>")
+    return "".join(out) + "</section>"
+
+
+WATCH_TAB = "Crypto (watch only)"
+
+
+def _watch_panel(i: int, w: dict) -> str:
+    """Crypto, WATCH-ONLY: the model's latest top 5 and its pretend account. Never shown as picks."""
+    R = w.get("ranked") or {}
+    rows = "".join(f'<tr><td class="n">{_e(r.get("rank"))}</td><td>{_e(r.get("symbol"))}</td>'
+                   f'<td class="n">{_e(_money(r.get("close"), "$"))}</td></tr>' for r in (R.get("top") or []))
+    lst = ('<div class="tw"><table><thead><tr><th class="n">Rank</th><th>Coin</th><th class="n">Close</th></tr></thead>'
+           f"<tbody>{rows}</tbody></table></div>") if rows else '<p class="empty">No list yet.</p>'
+    day = R.get("decision_date")
+    return (f'<section class="panel" id="p{i}" aria-label="{_e(WATCH_TAB)}"><p class="dateline">'
+            f'{_e(WATCH_TAB)}' + (f": prices from {_e(_day(day))} (UTC day)." if day else ".") + "</p>"
+            '<p class="stale">Watch only. Crypto is very risky and this model did not beat simply holding the coins '
+            "equally in its past test by more than luck could give. These are not picks.</p>"
+            f"<h2>The model's top 5 today</h2>{lst}<p class=\"lead\">{_e(R.get('note') or '')}</p>"
+            f"{_paper_account({**w, 'bench': ''})}</section>")
+
+
 def _historical_panel(i: int, m: dict) -> str:
     """A market with past prices only (Brazil): marked historical, no picks, only the past test."""
     name = m.get("name") or m.get("key") or "Market"
@@ -544,8 +630,8 @@ def _panel(i: int, m: dict, built: str) -> str:
                  "levels today: the next open has passed. Update the data first.</p>")
     head = f'<p class="headline">{_e(m["headline"])}</p>' if m.get("headline") else ""
     return (f'<section class="panel" id="p{i}" aria-label="{_e(name)}"><p class="dateline">{_e(line)}</p>{head}'
-            f'{_live(m)}{stale}<h2>Today\'s picks</h2>{_picks(m)}<h2>How it has done</h2>{_score(m)}{_more(m)}'
-            '</section>')
+            f'{_live(m)}{_paper_account(m)}{stale}<h2>Today\'s picks</h2>{_picks(m)}<h2>How it has done</h2>{_score(m)}'
+            f'{_more(m)}</section>')
 
 
 HOW_TO = ["Pick a market tab: India or US. Brazil is a past test only, with no live picks.",
@@ -641,6 +727,8 @@ def render(data: dict) -> str:
         data = page([data])
     mk = list(data.get("markets") or [])
     sip = data.get("sip")
+    if data.get("watch"):
+        mk.append({"name": WATCH_TAB, "watch": data["watch"]})
     if sip:
         mk.append({"name": SIP_TAB, "sip": sip})
     built = str(data.get("built") or "")
@@ -652,7 +740,8 @@ def render(data: dict) -> str:
                        f"#mk{i}:checked~header label[for=mk{i}]{{background:var(--ink);color:var(--bg)}}"
                        f"#mk{i}:focus-visible~header label[for=mk{i}]{{outline:3px solid var(--acc);outline-offset:2px}}"
                        for i in range(len(mk)))
-    panels = "".join(_sip_panel(i, m["sip"]) if m.get("sip") else _panel(i, m, built) for i, m in enumerate(mk)) or (
+    panels = "".join(_sip_panel(i, m["sip"]) if m.get("sip") else _watch_panel(i, m["watch"]) if m.get("watch")
+                     else _panel(i, m, built) for i, m in enumerate(mk)) or (
         '<section class="panel" id="p0" style="display:block"><h2>Today\'s picks</h2><p class="empty"><b>No picks '
         'today.</b> No market has been run yet.</p></section>')
     how = "".join(f"<li>{_e(x)}</li>" for x in ([HOW_TO[0], SIP_HOW_TO] + HOW_TO[1:] if sip else HOW_TO))

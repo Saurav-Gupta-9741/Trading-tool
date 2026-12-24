@@ -6,7 +6,8 @@ chain and ``verify()`` reports the first bad line. Nothing in this module can re
 opened in append mode. Outcomes and post-mortems are new events that point at a prediction id.
 
 Event kinds: prediction, outcome, model_change, postmortem, final_check, note, ranking (the day's ranked top-n list)
-and ranking_outcome (its result once the holding window has passed).
+and ranking_outcome (its result once the holding window has passed); paper_start, paper_order, paper_fill, paper_close
+and paper_sip are the pretend account's lines (ce.paper.account; no broker, no real orders).
 """
 from __future__ import annotations
 
@@ -18,7 +19,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 GENESIS = "0" * 64
-KINDS = {"prediction", "outcome", "model_change", "postmortem", "final_check", "note", "ranking", "ranking_outcome"}
+KINDS = {"prediction", "outcome", "model_change", "postmortem", "final_check", "note", "ranking", "ranking_outcome",
+         # the pretend account (ce.paper.account): no broker, no real orders
+         "paper_start", "paper_order", "paper_fill", "paper_close", "paper_sip"}
 
 
 def _canon(d: dict) -> str:

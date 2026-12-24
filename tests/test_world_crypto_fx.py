@@ -142,3 +142,13 @@ def test_build_fx(tmp_path):
     eur = p[p["symbol"] == "EUR"]
     assert np.isclose(eur["close"].iat[0], 1 / 0.9, rtol=0.01)
     assert "not tradeable quotes" in d["source"]["source"].iat[0]
+
+
+def test_daily_kline_zips_only_for_months_not_archived(tmp_path):
+    from ce.data.world_crypto import _kline_files
+
+    for n in ("BTCUSDT-1d-2026-11.zip", "BTCUSDT-1d-2026-11-30.zip", "BTCUSDT-1d-2026-12-01.zip",
+              "BTCUSDT-1d-2026-12-02.zip"):
+        (tmp_path / n).write_bytes(b"")
+    names = [p.name for p in _kline_files(tmp_path)]
+    assert names == ["BTCUSDT-1d-2026-11.zip", "BTCUSDT-1d-2026-12-01.zip", "BTCUSDT-1d-2026-12-02.zip"]

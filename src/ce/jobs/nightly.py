@@ -83,8 +83,11 @@ def recent_gaps(dates, sessions: int = 60, min_missing: int = 3) -> list[dict]:
     return out
 
 
+MAX_LIVE_AGE_DAYS = 4   # calendar days: older prices get no new live picks (their next open is long past)
+
+
 def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of: pd.Timestamp,
-             out_dir: Path | None = None) -> dict:
+             out_dir: Path | None = None, predict: bool = True) -> dict:
     prices = data["prices"][data["prices"]["date"] <= as_of]
     lm = loop.load_live(s)
     if lm is None or loop.retrain_due(ledger, as_of):
@@ -104,6 +107,14 @@ def run_once(data: dict, panel: pd.DataFrame, s: Settings, ledger: Ledger, as_of
         # a card in the ledger long after its next open, so it is refused; resolving still runs.
         log.warning("data ends %s, before the last predicted day %s: nothing new is predicted", day, max(done_days))
         summary = {**base, "cards": 0, "high": 0, "low": 0, "skipped_for_results": 0, "older_than_ledger": True}
+        if out_dir is not None:
+            _write_paper(out_dir, day, ledger, s)
+        return summary
+    if not predict and day not in done_days:
+        # The prices are too old: the next open after them happened days ago in the real market, so a pick logged
+        # now would not be "logged before the result was known". Resolving still runs.
+        log.warning("prices end %s, too old for new live picks", day)
+        summary = {**base, "cards": 0, "high": 0, "low": 0, "skipped_for_results": 0, "stale_data": True}
         if out_dir is not None:
             _write_paper(out_dir, day, ledger, s)
         return summary
@@ -201,10 +212,25 @@ def market_payload(s: Settings, source: str, as_of: pd.Timestamp | None = None, 
     # The results blackout needs dates announced ahead. If the calendar stops before the signal day it cannot fire.
     last_rc = pd.to_datetime(rc["date"]).max() if rc is not None and len(rc) else None
     out["results_calendar_to"] = None if last_rc is None or pd.isna(last_rc) else str(last_rc.date())
+    from ce.paper.run import latest_account
+
     out.update({"key": source, **MARKETS.get(source, {"name": source, "currency": "", "locale": "en-US", "bench": "index"}),
                 "ranked": ranked, "paper": paper, "rank_test": _rank_test(rep),
-                "live": live_from_ledger(s)})
+                "live": live_from_ledger(s), "paper_account": latest_account(cdir)})
     return out
+
+
+def crypto_watch_payload(s: Settings) -> dict | None:
+    """The crypto WATCH-ONLY box: the model's latest top 5 and its pretend account (None if never run)."""
+    from ce.paper.run import CRYPTO, latest_account
+
+    cdir = s.for_market(CRYPTO).cards_dir
+    acc = latest_account(cdir)
+    fr, _ = _latest(cdir, "ranked", None)
+    if acc is None and fr is None:
+        return None
+    return {"key": CRYPTO, "name": "Crypto (watch only)", "currency": "$", "locale": "en-US",
+            "ranked": json.loads(fr.read_text()) if fr else None, "paper_account": acc}
 
 
 def live_from_ledger(s: Settings) -> dict | None:
@@ -286,7 +312,12 @@ def write_page(s: Settings, source: str | list | None = None, as_of: pd.Timestam
     except Exception as e:  # the SIP tab must never stop the daily page
         log.warning("SIP tab skipped: %s", e)
         sip = None
-    return simple_page.write(simple_page.page(mk, sip=sip), out or s.reports_dir / "today.html")
+    try:
+        watch = crypto_watch_payload(s)
+    except Exception as e:  # nor the crypto box
+        log.warning("crypto watch box skipped: %s", e)
+        watch = None
+    return simple_page.write(simple_page.page(mk, sip=sip, watch=watch), out or s.reports_dir / "today.html")
 
 
 def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False) -> dict:
@@ -298,7 +329,17 @@ def nightly(source: str = "real", s: Settings = SETTINGS, download: bool = False
         panel = build_panel(data, s)
         ledger = Ledger(s.ledger_path)
         as_of = panel["date"].max()
-        summary = run_once(data, panel, s, ledger, as_of, s.cards_dir)
+        age = int((pd.Timestamp.now().normalize() - as_of.normalize()).days)
+        summary = run_once(data, panel, s, ledger, as_of, s.cards_dir, predict=age <= MAX_LIVE_AGE_DAYS)
+        try:    # the pretend account (no broker, no real orders) must never stop the nightly record
+            from ce.paper import run as paper_run
+
+            pa = paper_run.market_step(source, s, data, as_of, ledger, s.cards_dir)
+            summary["paper_account"] = {"today": pa.get("today"), "value": (pa.get("tool") or {}).get("value"),
+                                        "verdict": pa.get("verdict")}
+        except Exception as e:
+            log.exception("paper account step failed for %s", source)
+            summary["paper_account"] = {"error": f"{type(e).__name__}: {e}"}
         summary["ledger"] = str(s.ledger_path)
         summary["data_age_days"] = int((pd.Timestamp.now().normalize() - as_of.normalize()).days)
         summary["data_gaps"] = recent_gaps(data["prices"]["date"])
@@ -342,7 +383,7 @@ def update_data(source: str) -> str:
     return f"pulled {folder} and rebuilt data/clean/{source}"
 
 
-def daily(s: Settings = SETTINGS, markets=LIVE_MARKETS, update: bool = True) -> dict:
+def daily(s: Settings = SETTINGS, markets=LIVE_MARKETS, update: bool = True, crypto_watch: bool = True) -> dict:
     """The whole daily run in one call (`ce daily`, scripts/daily.sh): for each live market, refresh its data (when
     its mirror is set), run the nightly job, then rebuild reports/today.html with every market and check every
     ledger. A market that fails does not stop the others; ``ok`` is False if any failed or a ledger is broken."""
@@ -361,6 +402,18 @@ def daily(s: Settings = SETTINGS, markets=LIVE_MARKETS, update: bool = True) -> 
             r["error"] = f"{type(e).__name__}: {e}"
             ok = False
         out["markets"][src] = r
+    if crypto_watch:
+        try:    # crypto is WATCH-ONLY: a pretend account on the model's top 5, never picks
+            from ce.paper import run as paper_run
+
+            if (s.data_dir / "clean" / paper_run.CRYPTO / "prices.parquet").exists():
+                c = paper_run.crypto_watch(s)
+                out["markets"][paper_run.CRYPTO] = {"watch_only": True, "today": c.get("today"),
+                                                    "prices_end": c.get("prices_end")}
+        except Exception as e:
+            log.exception("crypto watch failed")
+            out["markets"]["world_crypto"] = {"error": f"{type(e).__name__}: {e}"}
+            ok = False
     out["page"] = str(write_page(s))
     lp = s.ledger_path
     ledgers = {}

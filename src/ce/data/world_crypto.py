@@ -41,6 +41,7 @@ from ce.data import world
 log = logging.getLogger(__name__)
 
 BASE_URL = "https://data.binance.vision/data/spot/monthly/klines"
+DAILY_URL = "https://data.binance.vision/data/spot/daily/klines"   # one zip per day, for the month not yet archived
 USER_AGENT = "research-client/1.0"
 FIRST_MONTH = "2017-08"
 KLINE_COLS = ["open_time", "open", "high", "low", "close", "volume", "close_time", "quote_volume", "trades",
@@ -82,6 +83,55 @@ def month_range(first: str, last: str) -> list[str]:
 
 def kline_url(symbol: str, month: str) -> str:
     return f"{BASE_URL}/{symbol}/1d/{symbol}-1d-{month}.zip"
+
+
+def daily_kline_url(symbol: str, day: str) -> str:
+    return f"{DAILY_URL}/{symbol}/1d/{symbol}-1d-{day}.zip"
+
+
+def download_daily(raw_dir: Path, symbols: list[str] | None = None, last: str | None = None,
+                   workers: int = 12) -> dict:
+    """Add the newest days that the monthly archive does not hold yet: for each symbol folder whose newest monthly
+    zip is the month before ``last``'s month (or later), fetch the daily zips from the day after that month up to
+    ``last`` (default: yesterday UTC; today's bar is not finished). Already-downloaded files are kept; a day with no
+    file (not published yet) is skipped. Returns {symbol: daily files now in the folder}."""
+    import requests
+
+    raw_dir = Path(raw_dir)
+    last_day = pd.Timestamp(last) if last else pd.Timestamp.now(tz="UTC").tz_localize(None).normalize() - pd.Timedelta(days=1)
+    want_month = (last_day.to_period("M") - 1).strftime("%Y-%m")
+    folders = [raw_dir / s for s in symbols] if symbols else sorted(p for p in raw_dir.iterdir() if p.is_dir())
+    sess = requests.Session()
+    jobs = []
+    for f in folders:
+        months = sorted(p.stem.rsplit("-1d-", 1)[-1] for p in f.glob("*-1d-????-??.zip"))
+        if not months or months[-1] < want_month:
+            continue        # no recent monthly file: the pair is not trading any more (or never was)
+        first = (pd.Period(months[-1], "M") + 1).start_time
+        for d in pd.date_range(first, last_day, freq="D"):
+            jobs.append((f.name, d.strftime("%Y-%m-%d")))
+
+    def fetch(sym, day):
+        p = raw_dir / sym / f"{sym}-1d-{day}.zip"
+        if p.exists():
+            return True
+        blob = _get(sess, daily_kline_url(sym, day), tries=2)
+        if blob is None:
+            return False
+        p.write_bytes(blob)
+        return True
+
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        list(ex.map(lambda a: fetch(*a), jobs))
+    return {f.name: len(list(f.glob("*-1d-????-??-??.zip"))) for f in folders if f.exists()}
+
+
+def _kline_files(folder: Path) -> list[Path]:
+    """Monthly zips, plus daily zips of months that have no monthly zip yet (once Binance publishes the monthly file,
+    the daily files of that month are ignored, so no day is read twice)."""
+    files = sorted(Path(folder).glob("*.zip"))
+    monthly = {p.stem.rsplit("-1d-", 1)[-1] for p in files if len(p.stem.rsplit("-1d-", 1)[-1]) == 7}
+    return [p for p in files if len(p.stem.rsplit("-1d-", 1)[-1]) == 7 or p.stem.rsplit("-1d-", 1)[-1][:7] not in monthly]
 
 
 def read_kline_zip(blob: bytes) -> pd.DataFrame:
@@ -180,7 +230,7 @@ def split_gaps(df: pd.DataFrame, max_gap_days: int = MAX_GAP_DAYS) -> list[pd.Da
 def read_symbol(folder: Path) -> tuple[pd.DataFrame | None, int]:
     """All monthly zips of one symbol folder -> clean weekday rows (``world.clean_price_frame``) and rows dropped."""
     parts = []
-    for p in sorted(Path(folder).glob("*.zip")):
+    for p in _kline_files(folder):
         try:
             parts.append(read_kline_zip(p.read_bytes()))
         except Exception as e:  # a corrupt zip must not stop the build
@@ -188,6 +238,7 @@ def read_symbol(folder: Path) -> tuple[pd.DataFrame | None, int]:
     if not parts:
         return None, 0
     raw = kline_frame(pd.concat(parts, ignore_index=True), folder.name)
+    raw = raw.drop_duplicates("Date", keep="last")
     df, dropped = world.clean_price_frame(raw, folder.name.removesuffix("USDT"))
     return weekdays_only(df), dropped
 
@@ -234,11 +285,15 @@ def main(argv=None):
     ap.add_argument("--top", type=int, default=40)
     ap.add_argument("--min-days", type=int, default=260)
     ap.add_argument("--end", default=None)
+    ap.add_argument("--daily", action="store_true", help="also fetch the newest daily zips (month not archived yet)")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if a.download:
         got = download(Path(a.raw_dir))
         print(json.dumps({"symbols_found": len(got), "months": sum(got.values())}))
+    if a.daily:
+        got = download_daily(Path(a.raw_dir))
+        print(json.dumps({"symbols_with_daily_files": sum(1 for v in got.values() if v), "daily_files": sum(got.values())}))
     from ce.data import store
 
     d = build(Path(a.raw_dir), end=a.end, top=a.top, min_days=a.min_days, region=a.source)
