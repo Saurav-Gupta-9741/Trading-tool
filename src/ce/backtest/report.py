@@ -117,9 +117,11 @@ def gate(rep: dict) -> dict:
     p = (rep.get("portfolio") or {}).get("HIGH") or {}
     hl = rep["levels"].get("HIGH+LOW", {"n": 0})
     q = (rep.get("portfolio") or {}).get("HIGH+LOW") or {}
+    # a book that never traded neither beats the index nor falls less than it (0% vs a falling index is not a pass)
+    traded = bool(p) and p.get("trades", 0) > 0
     v10 = {"hit_rate_high>=55%": h.get("n", 0) > 0 and h["hit_rate"] >= 0.55,
-           "beats_nifty_after_costs": bool(p) and p["total_return"] > p["bench_total_return"],
-           "drawdown_below_nifty": bool(p) and abs(p["max_dd"]) < abs(p["bench_max_dd"]),
+           "beats_nifty_after_costs": traded and p["total_return"] > p["bench_total_return"],
+           "drawdown_below_nifty": traded and abs(p["max_dd"]) < abs(p["bench_max_dd"]),
            "calibration_error<5pp": rep["calibration"]["ece_pp"] < 5,
            "n_high>=30": h.get("n", 0) >= 30}
     v11 = {"n_signals>=100": hl.get("n", 0) >= 100,

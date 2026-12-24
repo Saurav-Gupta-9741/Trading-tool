@@ -67,7 +67,9 @@ US 0.247 vs 0.234), and the page says so. The offline news layer could not be te
 history reachable here, so it is not used (reports/news_layer_plan.md).
 
 **One-time test on the locked last 12 months (24 Dec 2026, reports/final_check_plan.md).** Rules were written and
-pushed before the run. Both models failed in every market: the default engine's ranked top 10 was +17.9% in India
-(Nifty -0.5%) but -16.2% in the US (index +8.6%); the monthly model was -1.5% in India, +28.6% in the US and -5.1% in
-Brazil, with rank IC near zero. Opposite swings like these are luck. The holdout is now spent.
+pushed before the run. Both models failed in every market. Total returns over the scored part of the year
+(engine 22 Dec 2025 to 20 Nov 2026 in India, 12 Jan to 25 Nov 2026 in the US): the default engine's ranked top 10
+made +16.2% in India (Nifty -0.5%) but -14.2% in the US (index +7.4%); the monthly model made -1.5% in India, +28.6%
+in the US and -5.1% in Brazil, with rank IC near zero. Opposite swings like these are luck. The holdout is now spent.
+Independent review: reports/final_check_review.md.
 

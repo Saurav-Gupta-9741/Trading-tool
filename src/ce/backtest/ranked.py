@@ -363,7 +363,10 @@ def hedged(eq: pd.Series, bench: pd.Series, lookback: int = 250, fixed_beta: flo
     if len(h) < 60:
         return empty
     curve = (1 + h).cumprod()
-    blocks = np.log1p(h).groupby(np.arange(len(h)) // 20).sum()
+    # whole 20-day blocks only: a short trailing block (e.g. 11 days of a 231-day window) would count as a full
+    # observation with about half the mean and variance and bias t
+    nb = len(h) // 20
+    blocks = np.log1p(h.iloc[: nb * 20]).groupby(np.arange(nb * 20) // 20).sum()
     t = float(blocks.mean() / blocks.std(ddof=1) * np.sqrt(len(blocks))) if len(blocks) > 2 and blocks.std() > 0 else None
     ppy = periods_per_year(eq.index)
     vol = float(h.std() * np.sqrt(ppy))

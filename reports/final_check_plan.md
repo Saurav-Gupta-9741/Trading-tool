@@ -57,3 +57,9 @@ and its ranked book was far ahead in India but far behind in the US; the monthly
 swing this much between markets and models, with rank IC near zero in India and the US, are luck, not skill. This
 matches the research years: no edge over holding the market after costs. The holdout is now spent; each result is a
 `final_check` event in /mnt/project-files/confidence-engine-live/ledger/ledger_<market>.jsonl.
+
+**Review corrections (reports/final_check_review.md).** The engine rows' headers overstate the window: the engine
+scored from 22 Dec 2025 (India) and 12 Jan 2026 (US), because only folds starting on or after the lock were kept; its
+books ran 22 Dec to 20 Nov and 12 Jan to 25 Nov. Its ranked, basket and index figures are annualised (totals: India
++16.2%, +4.0%, -0.5%; US -14.2%, +2.6%, +7.4%). India's signal portfolio made 55 trades with a 20% hit rate (85 and 22%
+are the LOW signals). India's empty HIGH book no longer counts as beating the index in the v1.0 gate. Verdict unchanged.
