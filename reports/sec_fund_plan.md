@@ -43,3 +43,33 @@ five factors alone, coverage (names and share of rows with each factor by year),
 raised by one. If it passes, a setting turns it on; otherwise the code stays as an option, off by default.
 
 Budget: this one run, plus one full test-suite run. A third run only to fix a bug found in this run, labelled as such.
+
+## Result (24 Dec 2026, run once; after costs, holdout untouched)
+
+Ticker to CIK: 177 world_us symbols that were S&P 500 members at some point since 2009; 175 matched in
+jadchaar/sec-cik-mapper (MIT), 2 added by hand from EDGAR (FISV 798354, P = Pandora Media 1230276). All 176 CIKs were
+checked against each company's EDGAR submissions record (its ticker list; Pandora has none, being delisted, name
+matched). Filings used: 2009-06 to 2026-12 (11,036 filing-date snapshots). Out of sample: 12 Jan 2015 to 7 Nov 2025,
+22 folds, 100 names a day, 165 names in all, 164 with at least one factor. Share of rows with a value: book-to-market
+89-92%, earnings yield, asset growth and accruals 90-99%, gross profitability 61-72% (banks and insurers report none).
+Numbers: `reports/compare/sec_fund_us.json`; script `scripts/sec_fund_rank.py`.
+
+| 0.4% cost, US members | Rank IC (t) | Top 10 a year | Worst fall | vs basket a year (t) | vs index | Turnover |
+|---|---|---|---|---|---|---|
+| Plain model + SEC fundamentals | 0.008 (0.66) | 17.1% | -35% | +2.9% (0.93) | +1.7% | 32% |
+| Plain model (re-run, same rows) | 0.001 (0.08) | 12.9% | -41% | -0.4% (-0.13) | -2.5% | 47% |
+| 12-1 momentum | -0.002 (-0.08) | 11.3% | -37% | -2.1% (-0.52) | -4.1% | 18% |
+
+Basket (equal weight, same names) 14.1% a year. At 0.3% cost: +3.3% (t 1.04), +0.1% (0.02), -1.9% (-0.48).
+Paired 20-day blocks, fundamentals model minus plain: +0.23% per 20 days, t 0.92; minus momentum: t 0.86.
+Each factor alone (rank IC vs the next 21-day return, t): book-to-market -0.028 (-1.43), earnings yield -0.008 (-0.46),
+gross profitability +0.009 (0.66), asset growth +0.006 (0.39), accruals -0.017 (-1.60). Deflated Sharpe 0.27 with 29
+counted trials (bar 0.95). Largest gains in the last fold: Amihud 9.2%, book-to-market 8.7%, gross profitability 8.1%,
+accruals 8.0%.
+
+**Does not pass.** It beats the plain model and momentum on the vs-basket return (+2.9% against -0.4% and -2.1%),
+with a smaller worst fall and lower turnover, but its market-neutral t is 0.93 (bar 2) and the paired t against the
+plain model 0.92: not distinguishable from luck over 136 twenty-day blocks. Value worked against it in this window
+(book-to-market IC negative, the 2015-2025 growth decade), as widely reported. The plain model re-run here gives 12.9%
+a year, not the 13.8% of `mr_us_pit.json` (same window; the repo's code and index changed since that run; all three
+books here share the same rows). Stays an option, off by default (`X_COLS_FUND`, `add_fundamentals`).

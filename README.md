@@ -138,6 +138,24 @@ It is ahead of both baselines in both markets, but the pooled market-neutral t i
 Sharpe is 0.17 (India) / 0.08 (US) after 50 tried versions, so the edge is not distinguishable from luck. Defaults do
 not change. Code: `ce.models.monthly_rank`, `scripts/monthly_rank.py`, `scripts/monthly_rank_stats.py`.
 
+## SEC fundamentals in the monthly rank model, US (24 Dec 2026): tried, does not pass, stays an option
+
+Five classic accounting factors from SEC XBRL filings, strictly point in time (a value counts only from the trading
+day after its filing date; restatements from their own filing): book-to-market, earnings yield, gross profitability,
+asset growth, accruals. Market value = filed public float rescaled by the adjusted price (the prices are
+split-adjusted). Pre-declared in `reports/sec_fund_plan.md`; US point-in-time S&P 500 members, 2015-01 to 2025-11,
+after 0.4% costs:
+
+| | Top 10 a year (worst fall) | vs basket (t) | Rank IC (t) |
+|---|---|---|---|
+| Plain model + SEC fundamentals | 17.1% (-35%) | +2.9% (0.93) | 0.008 (0.66) |
+| Plain model (re-run) | 12.9% (-41%) | -0.4% (-0.13) | 0.001 (0.08) |
+| 12-1 momentum | 11.3% (-37%) | -2.1% (-0.52) | -0.002 (-0.08) |
+
+Ahead of both, but market-neutral t 0.93 (needed 2) and paired t against the plain model 0.92: not distinguishable
+from luck. Off by default. Code: `ce.data.sec_fundamentals`, `scripts/sec_fetch.py`, `scripts/sec_build.py`,
+`scripts/sec_fund_rank.py`. Raw SEC files are not shipped.
+
 ## Improvement loop, round 2: two leads re-tested (18 Dec 2026)
 
 Two leads left open by round 1 were pre-declared (reports/leads_plan.md) and run once per market on the clean data,
@@ -551,4 +569,5 @@ Plotly MIT · yfinance Apache-2.0 · Chronos Apache-2.0 · anthropic SDK Apache-
 PyPI; check before any non-personal use) · Kronos (check the repo's licence before use). Data from NSE and Yahoo is for
 personal research only. The US results dates (PyPI `stocks-earnings-dates`, read as data, not imported)
 state no licence: personal research only. Point-in-time S&P 500 members (optional, not shipped):
-louissll/sp500-historical-constituents CC BY-SA 4.0, built on fja05680/sp500 MIT and Wikipedia.
+louissll/sp500-historical-constituents CC BY-SA 4.0, built on fja05680/sp500 MIT and Wikipedia. SEC EDGAR XBRL data
+(public, US government); ticker to CIK map jadchaar/sec-cik-mapper MIT (optional, not shipped).
