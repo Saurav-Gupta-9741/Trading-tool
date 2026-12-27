@@ -201,3 +201,15 @@ def test_name_missing_from_a_half_updated_last_day_waits(tmp_path, monkeypatch):
     A.run_day(lg, full[full.date <= days[2]], [], days[2], cfg, "t")          # the day is complete now
     fills = {e["payload"]["symbol"]: e["payload"] for e in lg.events("paper_fill")}
     assert fills["BBB"]["status"] == "filled" and fills["BBB"]["fill_date"] == str(days[1].date())
+
+
+# ------------------------------------------------------------------------------------------------ the beginner's page
+
+def test_all_skip_day_does_not_claim_the_odds_are_good_and_explains_the_pretend_buys():
+    """On an all-Skip day the page said the tool 'only speaks up when the odds are good' (its own odds check says the
+    odds were no better than the usual rate) while the pretend account above it was buying 10 names."""
+    from test_simple_page import _card, _market, _page, main_text
+
+    t = main_text(_page(_market([_card("AAA", "NO TRADE", 0.3), _card("BBB", "NO TRADE", 0.31)])))
+    assert "only speaks up when the odds are good" not in t
+    assert "all are Skip" in t and "top 10 list" in t

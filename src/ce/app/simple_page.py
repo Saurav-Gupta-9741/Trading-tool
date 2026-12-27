@@ -314,7 +314,8 @@ def _picks(m: dict) -> str:
     elif n["Watch"]:
         line = "No Strong picks today, only Watch. Most people would wait."
     else:
-        line = "Nothing is worth a trade today: all are Skip. That is normal; the tool only speaks up when the odds are good."
+        line = ("Nothing is worth a trade today: all are Skip. That is normal. (The pretend account follows the separate "
+                "top 10 list, not these cards, so it may still buy on pretend money today.)")
     return (f'<p class="count"><b>{n["Strong"]}</b> Strong · <b>{n["Watch"]}</b> Watch · <b>{n["Skip"]}</b> Skip</p>'
             f'<p class="lead">{_e(line)}</p>{_plan_lead(m)}<div class="picks">'
             + "".join(_pick(i + 1, c, m) for i, c in enumerate(cards)) + "</div>")
