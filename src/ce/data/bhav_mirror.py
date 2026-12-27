@@ -92,8 +92,22 @@ def merge_series(raw: pd.DataFrame) -> pd.DataFrame:
     """One row per stock and day: the EQ row if there is one, else its BE, else its BZ row. The mirror also writes a
     holiday's file as a copy of the day before; the same date read twice is one day."""
     raw = raw.sort_values(["symbol", "date", "series_rank"], kind="stable")
-    raw = raw.drop_duplicates(["symbol", "date"], keep="first").drop(columns="series_rank")
-    return raw.reset_index(drop=True)
+    raw = raw.drop_duplicates(["symbol", "date"], keep="first").reset_index(drop=True)
+    if "prev_close" in raw and "close" in raw and len(raw):
+        # On the day a stock moves between series (EQ -> BE and back), that row's PREV_CLOSE is the new series' own
+        # last close, possibly years old (SFCL, 23 Apr 2015: 58.15 against an EQ close of 167.70; it opened at 163),
+        # not the close of the row before it here. Read as an adjusted previous close it is a fake split. There the
+        # close we have is the previous close; a real change on that day is still found by the price-band test.
+        sym = raw["symbol"].astype(str).to_numpy()
+        same = np.r_[False, sym[1:] == sym[:-1]]
+        rank = raw["series_rank"].to_numpy()
+        prior = np.r_[np.nan, raw["close"].to_numpy("float64")[:-1]]
+        pcl = raw["prev_close"].to_numpy("float64")
+        with np.errstate(invalid="ignore", divide="ignore"):
+            stale = same & (rank != np.r_[-1, rank[:-1]]) & np.isfinite(prior) & ~(np.abs(prior / pcl - 1) <= 0.005)
+        if stale.any():
+            raw.loc[stale, "prev_close"] = prior[stale].astype(raw["prev_close"].dtype)
+    return raw.drop(columns="series_rank")
 
 
 def drop_partial_days(raw: pd.DataFrame, min_share: float = 0.5) -> tuple[pd.DataFrame, list[str]]:
@@ -107,7 +121,7 @@ def drop_partial_days(raw: pd.DataFrame, min_share: float = 0.5) -> tuple[pd.Dat
     return raw[~raw["date"].isin(bad)].reset_index(drop=True), [str(d.date()) for d in bad]
 
 
-def symbol_changes(raw: pd.DataFrame, band: float = 1.28) -> dict[str, str]:
+def symbol_changes(raw: pd.DataFrame, band: float = 1.28, gap_move: float = 1.1) -> dict[str, str]:
     """old symbol -> current symbol, for renames (INFOSYSTCH -> INFY 2011, ZOMATO -> ETERNAL 2025, TATAMOTORS -> TMPV
     2025, ...), found from the bhavcopy alone: on a renamed stock's first day under its new symbol, NSE's PREV_CLOSE is
     the old symbol's last close, and the old symbol traded for the last time in the file before. A new listing's
@@ -129,6 +143,19 @@ def symbol_changes(raw: pd.DataFrame, band: float = 1.28) -> dict[str, str]:
     c = c[(c["symbol"] != c["symbol_old"]) & (c["close_old"] > 0)
           & ((c["prev_close"] - c["close_old"]).abs() <= 0.0001 * c["close_old"] + 0.001)
           & (np.abs(np.log(c["open"] / c["prev_close"])) < np.log(band))]
+    # The mirror misses the file of the day between (RUCHI's last day 11 Jul 2022, the 12th missing, PATANJALI's
+    # first 13 Jul, the next file): PREV_CLOSE is then the missing day's close, so it can only be near the old last
+    # close. Taken only on a day the mirror is known to miss (most stocks' PREV_CLOSE is not the close we have),
+    # with PREV_CLOSE and the open within ``gap_move`` of the old close, and still unique both ways.
+    srt, _, gap_day = calendar_flags(raw[["symbol", "date", "prev_close", "close"]])
+    gaps = pd.DatetimeIndex(srt["date"].to_numpy()[gap_day]).unique()
+    if len(gaps):
+        c2 = first[first["date"].isin(gaps)].merge(last[["symbol", "d", "close"]], on="d", suffixes=("", "_old"))
+        c2 = c2[(c2["symbol"] != c2["symbol_old"]) & (c2["close_old"] > 0)
+                & (np.abs(np.log(c2["prev_close"] / c2["close_old"])) < np.log(gap_move))
+                & (np.abs(np.log(c2["open"] / c2["close_old"])) < np.log(gap_move))]
+        c2 = c2[~c2["symbol"].isin(c["symbol"]) & ~c2["symbol_old"].isin(c["symbol_old"])]
+        c = pd.concat([c, c2], ignore_index=True)
     c = c[~c["symbol"].duplicated(keep=False) & ~c["symbol_old"].duplicated(keep=False)]
     step = dict(zip(c["symbol_old"], c["symbol"]))
     out = {}
