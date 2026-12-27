@@ -282,3 +282,35 @@ def test_crypto_watch_does_not_run_beside_another_heavy_job(tmp_path, monkeypatc
         release.set()
         p.join()
     assert called == [] and "another heavy job" in out["markets"][P.CRYPTO]["error"] and not out["ok"]
+
+
+# ------------------------------------------------------------------------------------------------ switch rule
+
+def test_switch_rule_compares_with_the_index_on_the_same_trades_only(tmp_path):
+    """Trades whose window has no index price were left out of the index side but kept on the challenger side, so
+    big wins outside the index's dates could carry a challenger that lost to the index on every comparable window."""
+    import numpy as np
+
+    from ce.autopilot import challenger as C
+    from ce.autopilot import models as M
+    from ce.autopilot import state as S
+
+    mk, ch = "nse_mirror", "test_idea_v1"
+    lg = Ledger(tmp_path / "l.jsonl")
+    acct = M.account_name(ch, mk)
+    lg.append("paper_start", {"account": acct, "start_date": "2027-01-04", "start_cash": 100000})
+    days = pd.bdate_range("2027-01-04", periods=80)
+    for i in range(40):            # 10 early big wins (before the index file starts), then 30 flat trades
+        lg.append("paper_close", {"account": acct, "order": f"c{i}", "symbol": f"S{i}",
+                                  "fill_date": str(days[i].date()), "exit_date": str(days[i + 20].date()),
+                                  "ret_net": 0.05 if i < 10 else 0.0})
+    for i in range(30):
+        lg.append("paper_close", {"account": "tool", "order": f"t{i}", "symbol": f"T{i}",
+                                  "fill_date": str(days[i].date()), "exit_date": str(days[i + 20].date()),
+                                  "ret_net": -0.01})
+    ix_days = pd.bdate_range(days[10], periods=120)
+    index = pd.DataFrame({"date": ix_days, "close": 100 * 1.0005 ** np.arange(len(ix_days))})
+    st = S.default_state("2026-12-24")
+    st["models"][mk]["challenger"] = ch
+    r = C.maybe_switch(lg, st, mk, index, "2027-04-01")
+    assert not r["ok"] and not r.get("switched") and st["models"][mk]["challenger"] == ch

@@ -101,19 +101,20 @@ def compare(ledger: Ledger, market: str, current: str, challenger: str, index: p
         return out
     ix = index.assign(date=pd.to_datetime(index["date"])).sort_values("date")
     px = pd.Series(ix["close"].to_numpy(float), index=ix["date"]).groupby(level=0).last()
-    idx = [_index_ret(px, c["fill_date"], c["exit_date"]) for c in ch]
-    idx = [x for x in idx if x is not None]
-    if len(idx) < MIN_CLOSED:
+    pairs = [(float(c["ret_net"]), _index_ret(px, c["fill_date"], c["exit_date"])) for c in ch]
+    pairs = [(a, b) for a, b in pairs if b is not None]       # the index side and the challenger side: same trades
+    if len(pairs) < MIN_CLOSED:
         out["why"] = "index prices missing for too many of the challenger's trade windows"
         return out
-    ch_m, cur_m, ix_m = (float(np.mean([c["ret_net"] for c in ch])), float(np.mean([c["ret_net"] for c in cur])),
-                         float(np.mean(idx)))
+    ch_m, cur_m = float(np.mean([c["ret_net"] for c in ch])), float(np.mean([c["ret_net"] for c in cur]))
+    ch_ix, ix_m = float(np.mean([a for a, _ in pairs])), float(np.mean([b for _, b in pairs]))
     out.update({"challenger_avg_ret_net": ch_m, "current_avg_ret_net": cur_m, "index_avg_ret_same_windows": ix_m,
-                "beats_current": ch_m > cur_m, "beats_index": ch_m > ix_m})
-    out["ok"] = bool(ch_m > cur_m and ch_m > ix_m)
+                "challenger_avg_ret_net_on_index_windows": ch_ix, "trades_vs_index": len(pairs),
+                "beats_current": ch_m > cur_m, "beats_index": ch_ix > ix_m})
+    out["ok"] = bool(ch_m > cur_m and ch_ix > ix_m)
     if not out["ok"]:
         out["why"] = "does not beat " + " and ".join(
-            w for w, b in (("the current model", ch_m > cur_m), ("the index", ch_m > ix_m)) if not b)
+            w for w, b in (("the current model", ch_m > cur_m), ("the index", ch_ix > ix_m)) if not b)
     return out
 
 
