@@ -147,3 +147,57 @@ def test_heavy_lock_still_stops_a_second_run_at_once(tmp_path):
     finally:
         release.set()
         p.join()
+
+
+# ------------------------------------------------------------------------------------------------ pretend account
+
+def _bars(days, sym, px=100.0):
+    return pd.DataFrame([{"symbol": sym, "date": pd.Timestamp(d), "open": px, "high": px + 0.5, "low": px - 0.5,
+                          "close": px} for d in days])
+
+
+def test_us_open_follows_new_york_summer_time():
+    """New York opens at 13:30 UTC in summer: an order logged at 14:00 UTC must not fill at that day's open."""
+    from ce.paper import account as A
+
+    cfg = A.config_for("world_us")
+    assert A.open_time("2027-07-06", cfg) == pd.Timestamp("2027-07-06 13:30")
+    assert A.open_time("2027-01-05", cfg) == pd.Timestamp("2027-01-05 14:30")
+    assert A.open_time("2027-07-06", A.config_for("nse_mirror")) == pd.Timestamp("2027-07-06 03:45")
+    assert A.open_time("2027-07-06", A.config_for("world_crypto")) == pd.Timestamp("2027-07-06 00:00")
+
+
+def test_us_summer_order_logged_after_the_open_fills_next_day(tmp_path, monkeypatch):
+    from ce.paper import account as A
+
+    lg = Ledger(tmp_path / "l.jsonl")
+    days = pd.bdate_range("2027-07-05", periods=4)          # Mon 5 Jul .. Thu 8 Jul
+    px = pd.concat([_bars(days, "AAA")])
+    cfg = A.replace(A.config_for("world_us"), slots=1)
+    sig = [{"symbol": "AAA", "rank": 1, "signal_close": 100.0, "stop": 95.0, "target": 110.0}]
+    monkeypatch.setattr(A, "_now", lambda: f"{days[1].date()}T14:00:00+00:00")   # after the 13:30 UTC open
+    A.run_day(lg, px[px.date <= days[0]], sig, days[0], cfg, "world_us")
+    A.run_day(lg, px[px.date <= days[2]], [], days[2], cfg, "world_us")
+    f = next(lg.events("paper_fill"))["payload"]
+    assert f["fill_date"] == str(days[2].date())
+
+
+def test_name_missing_from_a_half_updated_last_day_waits(tmp_path, monkeypatch):
+    """The newest price day holds only some names (a partial update): an order for a missing name must wait for the
+    next run, not be marked 'not filled' for good."""
+    from ce.paper import account as A
+
+    lg = Ledger(tmp_path / "l.jsonl")
+    days = pd.bdate_range("2027-01-04", periods=4)
+    full = pd.concat([_bars(days, "AAA"), _bars(days, "BBB")])
+    partial = full[~((full.symbol == "BBB") & (full.date == days[1]))]
+    cfg = A.PaperConfig(start_cash=10_000, slots=2, hold_days=5, open_utc="03:45")
+    sig = [{"symbol": s, "rank": i + 1, "signal_close": 100.0, "stop": 95.0, "target": 110.0}
+           for i, s in enumerate(("AAA", "BBB"))]
+    monkeypatch.setattr(A, "_now", lambda: f"{days[0].date()}T12:00:00+00:00")
+    A.run_day(lg, full[full.date <= days[0]], sig, days[0], cfg, "t")
+    A.run_day(lg, partial[partial.date <= days[1]], [], days[1], cfg, "t")
+    assert [e["payload"]["symbol"] for e in lg.events("paper_fill")] == ["AAA"]
+    A.run_day(lg, full[full.date <= days[2]], [], days[2], cfg, "t")          # the day is complete now
+    fills = {e["payload"]["symbol"]: e["payload"] for e in lg.events("paper_fill")}
+    assert fills["BBB"]["status"] == "filled" and fills["BBB"]["fill_date"] == str(days[1].date())

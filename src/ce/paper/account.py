@@ -17,7 +17,9 @@ Rules (fixed before any result is known):
 * Fill: at the open of the first session after the signal day whose opening time comes after the order's ledger
   timestamp (so an order logged late never "fills" at an open that had already happened), plus half the round-trip
   cost. No fill if the open is already at or below the stop or at or above the target, or the name has no price that
-  day (``paper_fill`` with status ``not_filled``).
+  day (``paper_fill`` with status ``not_filled``; a name missing only from the newest price day waits for the next
+  run, since that day may be half loaded). Opening times are on the exchange's own clock, so New York's summer time
+  (13:30 UTC open instead of 14:30) is followed.
 * Exit: stop or target, whichever is touched first (if one day touches both, the stop is assumed: the cautious
   choice; a gap through a level exits at that day's open), otherwise at the open ``hold_days`` sessions after the
   fill. Less half the round-trip cost. Logged as ``paper_close`` with the result.
@@ -52,7 +54,9 @@ class PaperConfig:
     cost_round_trip: float = 0.003
     stop_atr: float = 1.0
     target_atr: float = 2.0
-    open_utc: str = "03:45"            # the market's opening time in UTC (India 09:15 IST)
+    open_utc: str = "03:45"            # the market's opening time in UTC (India 09:15 IST), used when open_tz is unset
+    open_tz: str | None = None         # the exchange's time zone; with open_local it follows summer time (New York)
+    open_local: str | None = None      # the opening time on the exchange's own clock, e.g. "09:30"
     whole_shares: bool = True
     watch_only: bool = False
     max_loss_text: str | None = None   # the user's max loss per trade ("1%" or "500"), from config/risk.toml
@@ -61,10 +65,12 @@ class PaperConfig:
 
 
 MARKET_DEFAULTS = {
-    "nse_mirror": dict(open_utc="03:45"),
-    "real": dict(open_utc="03:45"),
-    "world_us": dict(open_utc="14:30"),                       # 09:30 New York in winter
-    "world_crypto": dict(open_utc="00:00", cost_round_trip=0.004, whole_shares=False, watch_only=True, slots=5),
+    "nse_mirror": dict(open_utc="03:45", open_tz="Asia/Kolkata", open_local="09:15"),
+    "real": dict(open_utc="03:45", open_tz="Asia/Kolkata", open_local="09:15"),
+    # 09:30 New York: 14:30 UTC in winter, 13:30 UTC in summer
+    "world_us": dict(open_utc="14:30", open_tz="America/New_York", open_local="09:30"),
+    "world_crypto": dict(open_utc="00:00", open_tz="UTC", open_local="00:00", cost_round_trip=0.004,
+                         whole_shares=False, watch_only=True, slots=5),
 }
 
 
@@ -87,6 +93,12 @@ def _ts(x) -> pd.Timestamp:
 
 
 def open_time(day, cfg: PaperConfig) -> pd.Timestamp:
+    """The session's opening time in UTC (no time zone attached). On the exchange's own clock when ``open_tz`` is set,
+    so a summer-time shift moves it (New York opens at 13:30 UTC in summer, not 14:30)."""
+    if cfg.open_tz and cfg.open_local:
+        h, m = (int(v) for v in cfg.open_local.split(":"))
+        t = (pd.Timestamp(day).normalize() + pd.Timedelta(hours=h, minutes=m)).tz_localize(cfg.open_tz)
+        return t.tz_convert("UTC").tz_localize(None)
     h, m = (int(v) for v in cfg.open_utc.split(":"))
     return pd.Timestamp(day).normalize() + pd.Timedelta(hours=h, minutes=m)
 
@@ -193,6 +205,8 @@ def _fill_pending(ledger: Ledger, stt: dict, prices: pd.DataFrame, cal: pd.Datet
         bar = prices[(prices["symbol"] == p["symbol"]) & (prices["date"] == d)]
         base = {"account": account, "order": o["hash"], "symbol": p["symbol"], "fill_date": str(d.date()),
                 "watch_only": bool(p.get("watch_only"))}
+        if not len(bar) and d == cal[-1]:
+            continue                     # the newest day may be only partly loaded: decide on the next run
         op = float(bar["open"].iloc[0]) if len(bar) else float("nan")
         why = None
         if not np.isfinite(op) or op <= 0:
