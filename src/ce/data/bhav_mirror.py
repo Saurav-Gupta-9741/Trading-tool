@@ -98,13 +98,20 @@ def merge_series(raw: pd.DataFrame) -> pd.DataFrame:
         # last close, possibly years old (SFCL, 23 Apr 2015: 58.15 against an EQ close of 167.70; it opened at 163),
         # not the close of the row before it here. Read as an adjusted previous close it is a fake split. There the
         # close we have is the previous close; a real change on that day is still found by the price-band test.
+        # Only where the row before is the stock's row in the previous file and the mirror holds that file (on a
+        # day after a missing file every PREV_CLOSE differs from the close we have, and NSE's may be the adjusted one).
         sym = raw["symbol"].astype(str).to_numpy()
-        same = np.r_[False, sym[1:] == sym[:-1]]
+        days = np.sort(raw["date"].unique())
+        dno = np.searchsorted(days, raw["date"].to_numpy())
+        same = np.r_[False, sym[1:] == sym[:-1]] & (np.r_[-9, np.diff(dno)] == 1)
+        srt, _, gflag = calendar_flags(raw[["symbol", "date", "prev_close", "close"]])
+        gap_day = raw["date"].isin(set(srt["date"].to_numpy()[gflag])).to_numpy()
         rank = raw["series_rank"].to_numpy()
         prior = np.r_[np.nan, raw["close"].to_numpy("float64")[:-1]]
         pcl = raw["prev_close"].to_numpy("float64")
         with np.errstate(invalid="ignore", divide="ignore"):
-            stale = same & (rank != np.r_[-1, rank[:-1]]) & np.isfinite(prior) & ~(np.abs(prior / pcl - 1) <= 0.005)
+            stale = (same & ~gap_day & (rank != np.r_[-1, rank[:-1]]) & np.isfinite(prior)
+                     & ~(np.abs(prior / pcl - 1) <= 0.005))
         if stale.any():
             raw.loc[stale, "prev_close"] = prior[stale].astype(raw["prev_close"].dtype)
     return raw.drop(columns="series_rank")

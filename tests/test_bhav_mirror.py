@@ -298,3 +298,17 @@ def test_rename_across_a_missing_mirror_day_keeps_its_history():
     assert ch == {"OLDCO": "NEWCO"}
     out = bm.apply_symbol_changes(raw, ch)
     assert out.loc[out["symbol"] == "NEWCO", "date"].nunique() == 59
+
+
+def test_series_switch_after_a_missing_mirror_day_keeps_nse_prev_close():
+    """KESORAMIND, 11 Mar 2025: EQ -> BE the day after a file the mirror misses, PREV_CLOSE 9.71 (NSE's adjusted
+    close after the cement demerger) against our 204.72 from two files back. On such a day every PREV_CLOSE differs
+    from the close we have, so it is left as NSE wrote it."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    raw = _raw(days, ["SW"] + [f"S{i}" for i in range(20)], missing={days[30]})
+    raw.loc[raw["date"] == days[31], "prev_close"] *= 1.01
+    raw["series_rank"] = np.where((raw["symbol"] == "SW") & (raw["date"] >= days[31]), 1, 0)
+    sw = (raw["symbol"] == "SW") & (raw["date"] == days[31])
+    raw.loc[sw, "prev_close"] = 5.0
+    out = bm.merge_series(raw)
+    assert out.loc[(out["symbol"] == "SW") & (out["date"] == days[31]), "prev_close"].iloc[0] == 5.0
