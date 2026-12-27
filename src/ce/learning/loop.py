@@ -32,7 +32,6 @@ from ce.learning.decay import DecayState
 from ce.ledger.ledger import Ledger
 from ce.models import ensemble as ens
 from ce.models import lgbm
-from ce.models.paths import path_check
 from ce.risk.filters import results_blackout
 
 log = logging.getLogger(__name__)
@@ -169,7 +168,6 @@ def score_candidates(part: pd.DataFrame, base: float, la: LookalikeIndex, prices
                      return_margins: bool = False):
     """Score every check on the top-K candidates and set the votes. With learned specialists, ``margins`` None means
     learn them from this block's candidate scores (training only); live scoring passes the stored ones."""
-    import zlib
 
     dropped = dropped or set()
     part = part.copy()
@@ -182,14 +180,13 @@ def score_candidates(part: pd.DataFrame, base: float, la: LookalikeIndex, prices
     sub = part[part["candidate"]]
     la_base = la.base
     if len(sub):
-        px = {k: g.sort_values("date") for k, g in prices[prices["symbol"].isin(sub["symbol"].unique())].groupby("symbol")}
-        pp = []
-        for sy, d, a in zip(sub["symbol"], sub["date"], sub["atr"]):
-            g = px[sy][px[sy]["date"] <= d]
-            rng = np.random.default_rng(zlib.crc32(f"{sy}|{d}".encode()))
-            pp.append(path_check(g["open"].to_numpy(), g["high"].to_numpy(), g["low"].to_numpy(), g["close"].to_numpy(),
-                                 a, s.horizon, s.target_atr, s.stop_atr, base, rng, s.paths_initial, s.paths_max)[0])
-        pp = np.array(pp)
+        # each stock's bars and their logs worked out once and sliced per decision (engine.PathCache: the numbers
+        # path_check gives on that stock's bars up to the decision date, same seed; a boolean filter of the
+        # stock's frame per candidate was most of the live scoring time)
+        from ce.backtest.engine import PathCache
+        want = sub["symbol"].unique()
+        pc = PathCache(prices[prices["symbol"].isin(want)].assign(symbol=lambda x: x["symbol"].astype(str)), s)
+        pp = np.array([pc.prob(sy, d, a, base) for sy, d, a in zip(sub["symbol"], sub["date"], sub["atr"])])
         part.loc[sub.index, "p_paths"] = pp
         part.loc[sub.index, "s_paths"] = np.nan_to_num(pp - base)
         q = la.query(sub)

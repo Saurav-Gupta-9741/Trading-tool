@@ -533,3 +533,32 @@ def test_corporate_action_detection_and_adjustment_equal_reference():
     acts = pd.concat([want, extra], ignore_index=True)
     raw = raw.assign(volume=raw["volume"].astype(float), traded_value=raw["close"] * raw["volume"])
     pd.testing.assert_frame_equal(_ref_adjust_for_actions(raw, acts), adjust_for_actions(raw, acts), check_exact=True)
+
+
+def test_live_scoring_paths_equal_the_per_candidate_reference(market):
+    """score_candidates (live picks and live training) reads the path check from engine.PathCache; it must give
+    the numbers the old per-candidate code gave: path_check on the stock's bars up to the decision date, same seed."""
+    from ce.confidence.lookalike import LookalikeIndex
+    from ce.learning.loop import score_candidates
+    p = market["prices"]
+    f = _features(market)
+    rows = f.dropna(subset=["atr"]).sample(120, random_state=1)
+    early = f.groupby("symbol").nth(5).head(3).assign(atr=1.0)      # too little history: NaN
+    part = pd.concat([rows, early], ignore_index=True)
+    part["p_primary"], part["candidate"] = 0.4, True
+    part.loc[part.index[::7], "candidate"] = False
+    class NoLookalikes(LookalikeIndex):             # the look-alike check is not what is compared here
+        base = 0.4
+
+        def query(self, q):
+            return pd.DataFrame({"la_win": np.nan, "la_r": np.nan}, index=q.index)
+
+    got = score_candidates(part, 0.4, NoLookalikes(), p, S)
+    for i, (sy, d, a) in enumerate(zip(part["symbol"], part["date"], part["atr"])):
+        g = p[(p["symbol"] == sy) & (p["date"] <= d)].sort_values("date")
+        want = (_ref_path_check(*(g[k].to_numpy(float) for k in ("open", "high", "low", "close")), a, S.horizon,
+                                S.target_atr, S.stop_atr, 0.4, np.random.default_rng(zlib.crc32(f"{sy}|{d}".encode())),
+                                S.paths_initial, S.paths_max)[0] if part["candidate"].iat[i] else np.nan)
+        v = got["p_paths"].iat[i]
+        assert (np.isnan(want) and np.isnan(v)) or want == v
+    assert got["p_paths"].notna().sum() > 90
