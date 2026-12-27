@@ -128,7 +128,8 @@ def drop_partial_days(raw: pd.DataFrame, min_share: float = 0.5) -> tuple[pd.Dat
     return raw[~raw["date"].isin(bad)].reset_index(drop=True), [str(d.date()) for d in bad]
 
 
-def symbol_changes(raw: pd.DataFrame, band: float = 1.28, gap_move: float = 1.1) -> dict[str, str]:
+def symbol_changes(raw: pd.DataFrame, band: float = 1.28, gap_move: float = 1.1,
+                   max_missing: int = 2) -> dict[str, str]:
     """old symbol -> current symbol, for renames (INFOSYSTCH -> INFY 2011, ZOMATO -> ETERNAL 2025, TATAMOTORS -> TMPV
     2025, ...), found from the bhavcopy alone: on a renamed stock's first day under its new symbol, NSE's PREV_CLOSE is
     the old symbol's last close, and the old symbol traded for the last time in the file before. A new listing's
@@ -153,12 +154,21 @@ def symbol_changes(raw: pd.DataFrame, band: float = 1.28, gap_move: float = 1.1)
     # The mirror misses the file of the day between (RUCHI's last day 11 Jul 2022, the 12th missing, PATANJALI's
     # first 13 Jul, the next file): PREV_CLOSE is then the missing day's close, so it can only be near the old last
     # close. Taken only on a day the mirror is known to miss (most stocks' PREV_CLOSE is not the close we have),
-    # with PREV_CLOSE and the open within ``gap_move`` of the old close, and still unique both ways.
+    # across at most ``max_missing`` weekdays (over a long hole, such as 4-16 Dec 2026, many stocks stop and start
+    # and a fund listing can land near a stock's old price), with PREV_CLOSE and the open within ``gap_move`` of the
+    # old close, an old symbol with a real history (not a rights entitlement, ``-RE``), neither side a fund, and
+    # still unique both ways. On the real mirror this adds nine: Amara Raja, Cadila, PVR, Ruchi Soya, Majesco ...
     srt, _, gap_day = calendar_flags(raw[["symbol", "date", "prev_close", "close"]])
     gaps = pd.DatetimeIndex(srt["date"].to_numpy()[gap_day]).unique()
     if len(gaps):
-        c2 = first[first["date"].isin(gaps)].merge(last[["symbol", "d", "close"]], on="d", suffixes=("", "_old"))
-        c2 = c2[(c2["symbol"] != c2["symbol_old"]) & (c2["close_old"] > 0)
+        n_rows = r.groupby("symbol").size()
+        c2 = first[first["date"].isin(gaps)].merge(last[["symbol", "d", "close", "date"]], on="d",
+                                                    suffixes=("", "_old"))
+        between = np.busday_count(c2["date_old"].to_numpy("datetime64[D]"), c2["date"].to_numpy("datetime64[D]")) - 1
+        fund = (c2["symbol"].map(lambda x: bool(NOT_STOCKS.search(x)))
+                | c2["symbol_old"].map(lambda x: bool(NOT_STOCKS.search(x))))
+        c2 = c2[(c2["symbol"] != c2["symbol_old"]) & (c2["close_old"] > 0) & (between <= max_missing)
+                & (c2["symbol_old"].map(n_rows).to_numpy() >= 20) & ~c2["symbol_old"].str.endswith("-RE") & ~fund
                 & (np.abs(np.log(c2["prev_close"] / c2["close_old"])) < np.log(gap_move))
                 & (np.abs(np.log(c2["open"] / c2["close_old"])) < np.log(gap_move))]
         c2 = c2[~c2["symbol"].isin(c["symbol"]) & ~c2["symbol_old"].isin(c["symbol_old"])]

@@ -312,3 +312,20 @@ def test_series_switch_after_a_missing_mirror_day_keeps_nse_prev_close():
     raw.loc[sw, "prev_close"] = 5.0
     out = bm.merge_series(raw)
     assert out.loc[(out["symbol"] == "SW") & (out["date"] == days[31]), "prev_close"].iloc[0] == 5.0
+
+
+def test_no_rename_across_a_long_mirror_hole_or_from_a_rights_entitlement():
+    """Over the mirror's 4-16 Dec 2026 hole HINDWAREAP stopped and a fund (IVZBSEBK10) started near its old price;
+    VALIANT-RE (a rights entitlement, 7 rows) stopped the day before a new fund listed at 10. Neither is a rename."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    hole = set(days[30:36])
+    raw = _raw(days, ["CO", "RT"] + [f"S{i}" for i in range(20)], missing=hole | {days[10]})
+    raw.loc[raw["date"].isin([days[36], days[11]]), "prev_close"] *= 1.01
+    co, rt = raw["symbol"] == "CO", raw["symbol"] == "RT"
+    raw.loc[co & (raw["date"] < days[30]), "symbol"] = "OLDCO"
+    raw.loc[co & (raw["date"] > days[30]), "symbol"] = "LATER"
+    raw.loc[co & (raw["date"] == days[36]), "prev_close"] = raw.loc[co & (raw["date"] == days[36]), "close"] * 1.06
+    raw = raw[~(rt & ((raw["date"] < days[3]) | ((raw["date"] > days[9]) & (raw["date"] < days[11]))))].copy()
+    raw.loc[rt & (raw["date"] <= days[9]), "symbol"] = "VALIANT-RE"
+    raw.loc[rt & (raw["date"] >= days[11]), "symbol"] = "NEWFUND"
+    assert bm.symbol_changes(raw) == {}
