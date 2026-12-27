@@ -22,18 +22,23 @@ log = logging.getLogger(__name__)
 
 @contextlib.contextmanager
 def heavy_lock(s: Settings):
+    """One heavy job at a time. An OS lock on the file (flock), not the file's existence: the OS releases it when the
+    process dies, so a run killed mid-way (out of memory, a reboot) never blocks the next day's run."""
+    import fcntl
+
     p = s.data_dir / ".heavy.lock"
     p.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(p, os.O_CREAT | os.O_RDWR)
     try:
-        fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-    except FileExistsError:
-        raise RuntimeError(f"another heavy job is running (remove {p} if it crashed)")
-    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise RuntimeError(f"another heavy job is running (lock held on {p})") from None
+        os.ftruncate(fd, 0)
         os.write(fd, str(os.getpid()).encode())
         yield
     finally:
-        os.close(fd)
-        p.unlink(missing_ok=True)
+        os.close(fd)        # closing releases the lock; the file itself may stay
 
 
 def card_text(c: dict) -> str:

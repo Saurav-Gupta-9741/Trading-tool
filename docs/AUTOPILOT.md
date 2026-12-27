@@ -163,7 +163,8 @@ its plan written before the run, its pre-declared rule passed on unseen data, an
   `failures` (in a row) and `failures_total`, and records `last_failure` (date, where, error). The other markets still
   run: a failing step is skipped and logged, never retried in a loop. A clean run sets `failures` back to 0.
 * 3 or more failures in a row: the weekly part checks no switches until a person has looked and a run is clean.
-* `another heavy job is running`: a crashed run left `data/.heavy.lock`; delete it if no job is running.
+* `another heavy job is running`: another run really is going (the lock is an OS lock on `data/.heavy.lock`, freed
+  when a process dies, so a crashed run never leaves it stuck); wait for it to finish.
 * A mirror that cannot be pulled: the run uses the data on disk; the stale-price guard stops new picks after 4 days.
 * A broken ledger: stop, keep the file as it is, find the cause; start a new ledger file only with a note in the
   state file. Never repair lines in place.
