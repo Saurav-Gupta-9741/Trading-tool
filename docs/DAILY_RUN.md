@@ -96,7 +96,7 @@ Schedule: India after the mirror's evening update, Monday to Friday (its GitHub 
 18:00 and 23:30 UTC, i.e. 23:30 to 05:00 IST, so start at about 05:30 IST). The US mirror has updated about once a week; on days with no new US file the US step finds the
 day already predicted and only rebuilds the scoreboard. Run the steps one after another, not in parallel: `ce nightly`
 takes a lock (`data/.heavy.lock`) and refuses to start while another heavy job runs. It is an OS lock, freed when the
-process ends, so a crashed run does not leave it stuck (the file itself may stay; that is fine).
+process ends, so a crashed run does not leave it stuck (a file left by a crash is simply taken over).
 
 ## What `ce nightly --source X` does
 
