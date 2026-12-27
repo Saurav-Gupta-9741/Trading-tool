@@ -314,3 +314,24 @@ def test_switch_rule_compares_with_the_index_on_the_same_trades_only(tmp_path):
     st["models"][mk]["challenger"] = ch
     r = C.maybe_switch(lg, st, mk, index, "2027-04-01")
     assert not r["ok"] and not r.get("switched") and st["models"][mk]["challenger"] == ch
+
+
+def test_sip_uses_its_own_logged_start_money_after_the_setting_changes(tmp_path, monkeypatch):
+    """The user raises paper_start_cash after the accounts started: the SIP must keep buying 1/12 of the money it
+    started with (it bought 1/12 of the new setting, spending money it never had)."""
+    from ce.paper import account as A
+
+    lg = Ledger(tmp_path / "l.jsonl")
+    days = pd.bdate_range("2027-01-25", "2027-04-30")
+    px = _bars(days, "AAA")
+    ix = pd.DataFrame({"date": days, "close": [100.0 + i for i in range(len(days))]})
+    sig = [{"symbol": "AAA", "rank": 1, "signal_close": 100.0, "stop": 95.0, "target": 110.0}]
+    monkeypatch.setattr(A, "_now", lambda: f"{days[0].date()}T12:00:00+00:00")
+    A.run_day(lg, px[px.date <= days[0]], sig, days[0], A.PaperConfig(start_cash=12_000, slots=2), "t", ix)
+    bigger = A.PaperConfig(start_cash=1_200_000, slots=2)
+    out = None
+    for d in (days[5], days[-1]):
+        out = A.run_day(lg, px[px.date <= d], [], d, bigger, "t", ix)
+    buys = [e["payload"] for e in lg.events("paper_sip")]
+    assert len(buys) == 4 and all(b["amount"] == 1000 for b in buys)
+    assert out["sip"]["waiting_cash"] == 8000 and out["sip"]["monthly"] == 1000

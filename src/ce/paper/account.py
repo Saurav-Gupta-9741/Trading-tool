@@ -377,17 +377,22 @@ def sip_step(ledger: Ledger, index: pd.DataFrame, day, cfg: PaperConfig, market:
     if not tool:
         return 0
     start = pd.Timestamp(tool[0]["payload"]["start_date"])
-    ensure_start(ledger, start, replace(cfg, watch_only=False), market, SIP)
+    sp = ensure_start(ledger, start, replace(cfg, start_cash=float(tool[0]["payload"]["start_cash"]),
+                                             watch_only=False), market, SIP)
+    # the money and the months the SIP account started with, not today's setting (changing paper_start_cash
+    # later must not make it spend money it never had)
+    sip_cash = float(sp["start_cash"])
+    sip_months = int((sp.get("config") or {}).get("sip_months") or cfg.sip_months)
     px = _index_series(index, day)
     px = px[px.index > start]
     if px.empty:
         return 0
     done = {e["payload"]["month"] for e in _events(ledger, "paper_sip", SIP)}
-    monthly = cfg.start_cash / cfg.sip_months
+    monthly = sip_cash / sip_months
     n = 0
     for d, close in px.groupby(px.index.to_period("M")).head(1).items():
         m = str(d.to_period("M"))
-        if m in done or len(done) >= cfg.sip_months:
+        if m in done or len(done) >= sip_months:
             continue
         units = monthly * (1 - cfg.sip_cost) / close
         ledger.append("paper_sip", {"account": SIP, "market": market, "month": m, "date": str(d.date()),
@@ -443,7 +448,9 @@ def summary(ledger: Ledger, prices: pd.DataFrame, day, cfg: PaperConfig, index: 
             val = units * last + (start["start_cash"] - invested)
             out["sip"] = {"start_date": start["start_date"], "start_cash": start["start_cash"], "months_bought": len(buys),
                           "put_in": invested, "waiting_cash": start["start_cash"] - invested, "value": val,
-                          "return": val / start["start_cash"] - 1, "monthly": start["start_cash"] / cfg.sip_months}
+                          "return": val / start["start_cash"] - 1,
+                          "monthly": start["start_cash"] / int((start.get("config") or {}).get("sip_months")
+                                                               or cfg.sip_months)}
             base = px[px.index >= start_d]
             if len(base):
                 v = start["start_cash"] * (1 - cfg.sip_cost) * last / float(base.iloc[0])
