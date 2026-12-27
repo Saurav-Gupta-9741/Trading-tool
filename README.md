@@ -115,6 +115,23 @@ flattered by that bias. Re-tested on point-in-time index members it is gone (-2.
 survivorship check" below). The success gate
 fails in both markets. The locked last 12 months are untouched.
 
+## Review loop, 27 Dec 2026: flaws found and fixed
+
+Two reviewers who did not write the code checked the live path and the data path. 12 real flaws were fixed, each
+with a test that failed first; 2 weak tests were made real. Full suite: 498 passed, 1 expected failure.
+
+India walk-forward on the fixed data (Jun 2015 to Dec 2025, after costs; same code, data before vs after the fix
+for renames the mirror skipped, such as Cadila to Zydus):
+
+| | HIGH signals | HIGH hit rate | Ranked top 10 a year (worst fall) | Basket | Nifty |
+|---|---|---|---|---|---|
+| Before the data fix | 1,999 | 35.9% | 13.8% (-45%) | 10.1% | 12.6% |
+| After the data fix | 1,940 | 38.7% | 8.5% (-49%) | 10.1% | 12.6% |
+
+Only 0.3% of the rows changed, yet the ranked book moved 5 points a year: that number is fragile and not evidence of
+skill either way. The success gate still fails. The monthly rank model barely moved (rank IC 0.039 to 0.041).
+Results files: reports/compare/rvd_*.json.
+
 ## Monthly cross-sectional rank model (21 Dec 2026): tried, does not pass, stays an option
 
 A review found the 20-day up/down classifier mostly learns noise and suggested ranking stocks against each other over
