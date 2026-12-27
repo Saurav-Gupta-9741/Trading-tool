@@ -46,6 +46,28 @@ def test_forward_return_is_next_open_to_open_and_label_end_is_known():
     assert f["label_end"].iloc[-1] == days[-1]                        # ... and never resolved before the last bar
 
 
+def test_stock_that_stops_trading_keeps_its_last_windows_closed_at_its_last_close():
+    """A stock delisted or merged while the market goes on must not drop out of the target (a silent survivorship
+    hole: its last month, often a collapse, would vanish from training, the IC and every score test). Its open
+    windows close at its last close, as the barrier labels and the ranked book do, and their outcome is known only
+    once the market has traded a full window past that bar."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    a = pd.DataFrame({"symbol": "A", "date": days, "open": 100.0})               # trades to the end
+    b = pd.DataFrame({"symbol": "B", "date": days[:30], "open": 100.0 - np.arange(30.0)})
+    b["close"] = b["open"] - 0.5
+    px = pd.concat([a.assign(close=100.0), b], ignore_index=True)
+    f = mr.forward_open_return(px, horizon=5).set_index(["symbol", "date"])
+    fb = f.loc["B"]
+    # B's rows 24..28 have no open six bars on: they close at B's last close (70.5) from the next open
+    for i in range(24, 29):
+        assert fb["fwd"].iloc[i] == pytest.approx(70.5 / (100.0 - (i + 1)) - 1)
+        assert fb["label_end"].iloc[i] >= days[29 + 5 + 1]       # known only after a full window past the last bar
+    assert np.isnan(fb["fwd"].iloc[29])                          # no next open to buy at
+    assert fb["fwd"].iloc[:24].notna().all() and fb["label_end"].iloc[0] == days[6]
+    # A is still trading at the end of the data: its last windows stay unresolved
+    assert f.loc["A", "fwd"].iloc[-6:].isna().all()
+
+
 def test_changing_future_prices_does_not_change_earlier_scores(market):
     base, _ = _scores(market)
     cut = pd.Timestamp("2014-03-03")

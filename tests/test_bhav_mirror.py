@@ -254,3 +254,78 @@ def test_split_after_a_short_suspension_is_found_but_a_relisting_is_not():
     acts = bm.actions_from_prev_close(raw).set_index("symbol")
     assert set(acts.index) == {"SPLITHOLE", "CONSOL"}
     assert abs(acts.loc["SPLITHOLE", "ratio"] - 10) < 1e-9 and abs(acts.loc["CONSOL", "ratio"] - 0.1) < 1e-9
+
+
+def test_stale_prev_close_on_a_series_switch_is_not_an_action():
+    """SFCL, 23 Apr 2015: moved from EQ to BE; the BE row's PREV_CLOSE (58.15) is that series' own old close, not the
+    EQ close of the day before (167.70), while the stock opened at 163. Read as an adjusted previous close it was a
+    2.9:1 "split" that tripled all earlier prices. A real split on the day of a switch is still found by the band."""
+    days = pd.bdate_range("2024-01-01", periods=80)
+    syms = ["SWITCH", "SWSPLIT"] + [f"S{i}" for i in range(60)]
+    raw = _set_path(_unadjusted(days, syms), "SWSPLIT", 40, days, 2.0)
+    raw["series_rank"] = 0
+    later = raw["symbol"].isin(["SWITCH", "SWSPLIT"]) & (raw["date"] >= days[40])
+    raw.loc[later, "series_rank"] = 1                                   # EQ -> BE from day 40
+    first = raw["symbol"].isin(["SWITCH", "SWSPLIT"]) & (raw["date"] == days[40])
+    raw.loc[first, "prev_close"] = raw.loc[first, "close"] / 2.9         # the BE series' own stale close
+    merged = bm.merge_series(raw)
+    acts = bm.actions_from_prev_close(merged).set_index("symbol")
+    assert set(acts.index) == {"SWSPLIT"}
+    assert abs(acts.loc["SWSPLIT", "ratio"] - 2.0) < 1e-9 and acts.loc["SWSPLIT", "ex_date"] == days[40]
+    sw = merged[merged["symbol"] == "SWITCH"].set_index("date")
+    assert sw.loc[days[40], "prev_close"] == sw.loc[days[39], "close"]   # replaced by the close we have
+
+
+def test_rename_across_a_missing_mirror_day_keeps_its_history():
+    """RUCHI -> PATANJALI: last RUCHI row 11 Jul 2022, the mirror has no file for the 12th, first PATANJALI row the
+    13th with PREV_CLOSE = the 12th's close (1054.70 against RUCHI's 1046.25). Not an exact match, but on a day the
+    mirror is known to miss it is the same stock. An IPO that day (PREV_CLOSE = issue price) is still not a rename."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    raw = _raw(days, ["CO"] + [f"S{i}" for i in range(20)], missing={days[21]})
+    nxt = raw["date"] == days[22]
+    raw.loc[nxt, "prev_close"] *= 1.01                  # every stock moved on the missing day
+    co = raw["symbol"] == "CO"
+    raw.loc[co & (raw["date"] <= days[20]), "symbol"] = "OLDCO"
+    raw.loc[co & (raw["date"] > days[20]), "symbol"] = "NEWCO"
+    raw.loc[co & nxt, "prev_close"] = raw.loc[co & nxt, "close"] * 1.008
+    ipo = raw[(raw["symbol"] == "S3") & (raw["date"] >= days[22])].copy()
+    ipo["symbol"] = "IPO"
+    ipo.loc[ipo["date"] == days[22], "prev_close"] = 60.0
+    gone = raw[(raw["symbol"] == "S4") & (raw["date"] <= days[20])].copy()
+    gone["symbol"] = "GONE"                             # stops trading the same day, nothing like the IPO's price
+    raw = pd.concat([raw, ipo, gone], ignore_index=True)
+    ch = bm.symbol_changes(raw)
+    assert ch == {"OLDCO": "NEWCO"}
+    out = bm.apply_symbol_changes(raw, ch)
+    assert out.loc[out["symbol"] == "NEWCO", "date"].nunique() == 59
+
+
+def test_series_switch_after_a_missing_mirror_day_keeps_nse_prev_close():
+    """KESORAMIND, 11 Mar 2025: EQ -> BE the day after a file the mirror misses, PREV_CLOSE 9.71 (NSE's adjusted
+    close after the cement demerger) against our 204.72 from two files back. On such a day every PREV_CLOSE differs
+    from the close we have, so it is left as NSE wrote it."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    raw = _raw(days, ["SW"] + [f"S{i}" for i in range(20)], missing={days[30]})
+    raw.loc[raw["date"] == days[31], "prev_close"] *= 1.01
+    raw["series_rank"] = np.where((raw["symbol"] == "SW") & (raw["date"] >= days[31]), 1, 0)
+    sw = (raw["symbol"] == "SW") & (raw["date"] == days[31])
+    raw.loc[sw, "prev_close"] = 5.0
+    out = bm.merge_series(raw)
+    assert out.loc[(out["symbol"] == "SW") & (out["date"] == days[31]), "prev_close"].iloc[0] == 5.0
+
+
+def test_no_rename_across_a_long_mirror_hole_or_from_a_rights_entitlement():
+    """Over the mirror's 4-16 Dec 2026 hole HINDWAREAP stopped and a fund (IVZBSEBK10) started near its old price;
+    VALIANT-RE (a rights entitlement, 7 rows) stopped the day before a new fund listed at 10. Neither is a rename."""
+    days = pd.bdate_range("2024-01-01", periods=60)
+    hole = set(days[30:36])
+    raw = _raw(days, ["CO", "RT"] + [f"S{i}" for i in range(20)], missing=hole | {days[10]})
+    raw.loc[raw["date"].isin([days[36], days[11]]), "prev_close"] *= 1.01
+    co, rt = raw["symbol"] == "CO", raw["symbol"] == "RT"
+    raw.loc[co & (raw["date"] < days[30]), "symbol"] = "OLDCO"
+    raw.loc[co & (raw["date"] > days[30]), "symbol"] = "LATER"
+    raw.loc[co & (raw["date"] == days[36]), "prev_close"] = raw.loc[co & (raw["date"] == days[36]), "close"] * 1.06
+    raw = raw[~(rt & ((raw["date"] < days[3]) | ((raw["date"] > days[9]) & (raw["date"] < days[11]))))].copy()
+    raw.loc[rt & (raw["date"] <= days[9]), "symbol"] = "VALIANT-RE"
+    raw.loc[rt & (raw["date"] >= days[11]), "symbol"] = "NEWFUND"
+    assert bm.symbol_changes(raw) == {}

@@ -39,19 +39,38 @@ PARAMS = dict(n_estimators=200, learning_rate=0.03, num_leaves=15, min_child_sam
 
 
 def forward_open_return(prices: pd.DataFrame, horizon: int = HORIZON) -> pd.DataFrame:
-    """(symbol, date, fwd, label_end): ``fwd`` = open[t+1+horizon] / open[t+1] - 1 by the stock's own bars (NaN when
-    the stock stops trading first); ``label_end`` = the date of bar t+1+horizon, or the stock's last bar if it stops
-    earlier (so a row is never treated as resolved before its outcome is known)."""
-    p = prices[["symbol", "date", "open"]].copy()
+    """(symbol, date, fwd, label_end): ``fwd`` = open[t+1+horizon] / open[t+1] - 1 by the stock's own bars;
+    ``label_end`` = the date of bar t+1+horizon (so a row is never treated as resolved before its outcome is known).
+
+    A stock that stopped trading (delisted, merged) while the market traded on for more than a full window past its
+    last bar has its open windows closed at its last close, as the barrier labels and the ranked book do, so its last
+    month (often a collapse) is not silently dropped from the target; their ``label_end`` is the market day on which
+    that end became known. A stock still trading at the end of the data gets NaN there (unresolved), and so does any
+    row with no next open to buy at. Without a ``close`` column ended stocks get NaN too."""
+    cols = ["symbol", "date", "open"] + (["close"] if "close" in prices else [])
+    p = prices[cols].copy()
     p["date"] = pd.to_datetime(p["date"])
     p = p.sort_values(["symbol", "date"]).reset_index(drop=True)
     b = StockBlocks(p["symbol"])
     o = p["open"].to_numpy(float)
+    dates = p["date"].to_numpy()
     with np.errstate(divide="ignore", invalid="ignore"):
         fwd = b.shift(o, -(1 + horizon)) / b.shift(o, -1) - 1
     end_pos = b.group_start + np.minimum(b.pos + 1 + horizon, b.size - 1)
-    return pd.DataFrame({"symbol": p["symbol"].to_numpy(), "date": p["date"].to_numpy(), "fwd": fwd,
-                         "label_end": p["date"].to_numpy()[end_pos]})
+    label_end = dates[end_pos]
+    if "close" in p and len(p):
+        tdays = np.unique(dates)
+        last_pos = b.group_start + b.size - 1
+        last_day = dates[last_pos]
+        ended = (len(tdays) > horizon + 1) & (last_day < tdays[max(len(tdays) - horizon - 2, 0)])
+        tail = ended & (b.pos + 1 + horizon >= b.size) & (b.pos + 1 < b.size)
+        if tail.any():
+            c = p["close"].to_numpy(float)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                fwd = np.where(tail, c[last_pos] / b.shift(o, -1) - 1, fwd)
+            known = tdays[np.minimum(np.searchsorted(tdays, last_day) + horizon + 1, len(tdays) - 1)]
+            label_end = np.where(tail, np.maximum(label_end, known), label_end)
+    return pd.DataFrame({"symbol": p["symbol"].to_numpy(), "date": dates, "fwd": fwd, "label_end": label_end})
 
 
 def build_panel(data: dict, s, members: pd.DataFrame | None = None, horizon: int = HORIZON) -> pd.DataFrame:
