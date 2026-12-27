@@ -110,21 +110,32 @@ def daily_part(live_dir: Path, s: Settings = SETTINGS, markets=None, update: boo
             _fail(st, f"models:{market}", f"{type(e).__name__}: {e}", today)
     out["model_steps"] = steps
     errs = st.pop("errors_today")
-    if errs:
-        st["failures"] = int(st.get("failures", 0)) + 1
-        st["failures_total"] = int(st.get("failures_total", 0)) + 1
-    else:
-        st["failures"] = 0
-    st["last_daily"] = today
-    out.update({"ok": not errs, "errors": errs, "failures_in_a_row": st["failures"]})
-    S.save(live_dir, st)
+    last_failure = st.get("last_failure")
+
+    def _write(cur: dict) -> None:   # only the fields the daily part owns, on top of the file as it is now
+        cur.pop("errors_today", None)
+        if errs:
+            cur["failures"] = int(cur.get("failures", 0)) + 1
+            cur["failures_total"] = int(cur.get("failures_total", 0)) + 1
+            cur["last_failure"] = last_failure
+        else:
+            cur["failures"] = 0
+        cur["last_daily"] = today
+
+    cur = S.update(live_dir, _write)
+    out.update({"ok": not errs, "errors": errs, "failures_in_a_row": cur["failures"]})
     return out
 
 
 def weekly_part(live_dir: Path, s: Settings = SETTINGS, today: str | None = None, force: bool = False) -> dict:
+    today = today or str(date.today())
+    with S.locked(live_dir):
+        return _weekly_locked(live_dir, s, today, force)
+
+
+def _weekly_locked(live_dir: Path, s: Settings, today: str, force: bool) -> dict:
     from ce.data import store
 
-    today = today or str(date.today())
     st = S.load(live_dir)
     if not force and not S.improvement_due(st, today):
         return {"ran": False, "why": f"last improvement {st.get('last_improvement')}: next one 7 days after it"}
@@ -170,11 +181,12 @@ def autopilot(live_dir: Path, s: Settings = SETTINGS, markets=None, update: bool
             out["weekly"] = weekly_part(live_dir, s, today)
         except Exception as e:
             log.exception("weekly part failed")
-            st = S.load(live_dir)
-            st["failures"] = int(st.get("failures", 0)) + 1
-            st["failures_total"] = int(st.get("failures_total", 0)) + 1
-            st["last_failure"] = {"date": today or str(date.today()), "where": "weekly", "error": str(e)}
-            S.save(live_dir, st)
+
+            def _fail_weekly(st: dict) -> None:
+                st["failures"] = int(st.get("failures", 0)) + 1
+                st["failures_total"] = int(st.get("failures_total", 0)) + 1
+                st["last_failure"] = {"date": today or str(date.today()), "where": "weekly", "error": str(e)}
+            S.update(live_dir, _fail_weekly, create=False)
             out["weekly"] = {"ran": False, "error": f"{type(e).__name__}: {e}"}
     out["ok"] = bool(out["daily"].get("ok")) and not (out.get("weekly") or {}).get("error")
     return out

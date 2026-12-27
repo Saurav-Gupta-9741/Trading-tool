@@ -1,13 +1,21 @@
 """autopilot_state.json in the live folder: the once-a-week gate, the failure counter, the running count of every
 idea ever tried, and per market the current model, the challenger (or null) and the models it replaced.
 
-The file is small and rewritten whole (write to a temporary file, then rename), unlike the ledgers, which are
+The file is small and rewritten whole (write to a temporary file, fsync, then rename), unlike the ledgers, which are
 append-only. Every model change it records is also a ``model_change`` line in that market's ledger.
+
+Two processes may touch it at once (the daily run, which takes long, and `ce autopilot record-idea` or
+`set-challenger`). Every read-modify-write holds an OS lock on ``autopilot_state.json.lock`` (``locked`` /
+``update``), the daily run writes back only the fields it owns, on top of the file as it is then, and ``save`` never
+lets the idea counter go down: a stale copy saved over a newer one keeps the newer count and log.
 """
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import json
 import os
+import threading
 from datetime import date
 from pathlib import Path
 
@@ -66,13 +74,60 @@ def load(live_dir: Path, create: bool = False) -> dict:
     return st
 
 
+_held = threading.local()
+
+
+@contextlib.contextmanager
+def locked(live_dir: Path):
+    """Exclusive OS lock for a read-modify-write of the state file (re-entrant within one thread; freed if the
+    process dies)."""
+    if getattr(_held, "depth", 0):
+        _held.depth += 1
+        try:
+            yield
+        finally:
+            _held.depth -= 1
+        return
+    p = state_path(live_dir).with_name(STATE_FILE + ".lock")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "a") as lk:
+        fcntl.flock(lk.fileno(), fcntl.LOCK_EX)
+        _held.depth = 1
+        try:
+            yield
+        finally:
+            _held.depth = 0
+            fcntl.flock(lk.fileno(), fcntl.LOCK_UN)
+
+
 def save(live_dir: Path, st: dict) -> Path:
     p = state_path(live_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(st, indent=1, default=str) + "\n", encoding="utf-8")
-    os.replace(tmp, p)
+    with locked(live_dir):
+        if p.exists():
+            try:
+                disk = json.loads(p.read_text(encoding="utf-8"))
+            except (json.JSONDecodeError, OSError):
+                disk = {}
+            if int(disk.get("ideas_tried", 0)) > int(st.get("ideas_tried", 0)):   # the count never goes down
+                st["ideas_tried"] = int(disk["ideas_tried"])
+                st["ideas_log"] = disk.get("ideas_log", st.get("ideas_log", []))
+        tmp = p.with_suffix(".json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(st, indent=1, default=str) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, p)
     return p
+
+
+def update(live_dir: Path, fn, create: bool = True) -> dict:
+    """Load, apply ``fn(state)`` and save, all under the lock. Returns the saved state."""
+    with locked(live_dir):
+        st = load(live_dir, create=create)
+        fn(st)
+        save(live_dir, st)
+    return st
 
 
 def improvement_due(st: dict, today: str | date) -> bool:

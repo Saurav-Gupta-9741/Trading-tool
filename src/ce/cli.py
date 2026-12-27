@@ -231,35 +231,36 @@ def _autopilot(a, s):
             sys.exit(f"{S.state_path(live)} already exists; it is never reset")
         print(S.save(live, S.default_state(today)))
         return
-    st = S.load(live)
-    if a.action == "status":
-        print(json.dumps({k: v for k, v in st.items() if k != "ideas_tried_how"}, indent=1, default=str))
-        print("weekly part due:", S.improvement_due(st, today))
-        return
-    if a.action == "record-idea":
-        if not a.plan:
-            sys.exit("record-idea needs --plan (the plan file, written before the run)")
-        S.record_idea(st, a.plan, a.variants, a.reason, today, root=ROOT)
+    with S.locked(live):
+        st = S.load(live)
+        if a.action == "status":
+            print(json.dumps({k: v for k, v in st.items() if k != "ideas_tried_how"}, indent=1, default=str))
+            print("weekly part due:", S.improvement_due(st, today))
+            return
+        if a.action == "record-idea":
+            if not a.plan:
+                sys.exit("record-idea needs --plan (the plan file, written before the run)")
+            S.record_idea(st, a.plan, a.variants, a.reason, today, root=ROOT)
+            S.save(live, st)
+            print(f"ideas tried: {st['ideas_tried']}")
+            return
+        if not a.market:
+            sys.exit(f"{a.action} needs --market")
+        lg = Ledger(R.live_settings(live, s).for_market(a.market).ledger_path)
+        if a.action == "set-challenger":
+            if not a.model:
+                sys.exit("set-challenger needs --model")
+            try:
+                ev = C.set_challenger(lg, st, a.market, a.model, today)
+            except (KeyError, ValueError) as e:
+                sys.exit(f"refused: {e}")
+        else:
+            try:
+                ev = C.switch_back(lg, st, a.market, a.reason, today)
+            except ValueError as e:
+                sys.exit(f"refused: {e}")
         S.save(live, st)
-        print(f"ideas tried: {st['ideas_tried']}")
-        return
-    if not a.market:
-        sys.exit(f"{a.action} needs --market")
-    lg = Ledger(R.live_settings(live, s).for_market(a.market).ledger_path)
-    if a.action == "set-challenger":
-        if not a.model:
-            sys.exit("set-challenger needs --model")
-        try:
-            ev = C.set_challenger(lg, st, a.market, a.model, today)
-        except (KeyError, ValueError) as e:
-            sys.exit(f"refused: {e}")
-    else:
-        try:
-            ev = C.switch_back(lg, st, a.market, a.reason, today)
-        except ValueError as e:
-            sys.exit(f"refused: {e}")
-    S.save(live, st)
-    print(json.dumps(ev, indent=1, default=str))
+        print(json.dumps(ev, indent=1, default=str))
 
 
 if __name__ == "__main__":
