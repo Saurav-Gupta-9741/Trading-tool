@@ -213,3 +213,72 @@ def test_all_skip_day_does_not_claim_the_odds_are_good_and_explains_the_pretend_
     t = main_text(_page(_market([_card("AAA", "NO TRADE", 0.3), _card("BBB", "NO TRADE", 0.31)])))
     assert "only speaks up when the odds are good" not in t
     assert "all are Skip" in t and "top 10 list" in t
+
+
+# ------------------------------------------------------------------------------------------------ crypto watch
+
+def _crypto_setup(tmp_path, monkeypatch, end):
+    from dataclasses import replace
+
+    from ce.config import SETTINGS
+    from ce.data import store
+    from ce.paper import run as P
+
+    days = pd.bdate_range(end=end, periods=30)
+    data = {"prices": _bars(days, "BTC")}
+    monkeypatch.setattr(store, "load", lambda m: data)
+    calls = []
+
+    def fake_rank(d, s, as_of):
+        calls.append(str(pd.Timestamp(as_of).date()))
+        return {"decision_date": str(pd.Timestamp(as_of).date()), "top": [{"rank": 1, "symbol": "BTC", "close": 100.0}]}
+
+    monkeypatch.setattr(P, "crypto_ranking", fake_rank)
+    s = replace(SETTINGS, reports_dir=tmp_path / "live", ledger_path=tmp_path / "live" / "ledger" / "ledger.jsonl",
+                model_root=tmp_path / "live" / "models")
+    return P, s, data, calls
+
+
+def test_crypto_watch_logs_no_list_on_stale_prices(tmp_path, monkeypatch):
+    """The crypto data stopped updating: no new list may be logged for a day whose next open is long past."""
+    P, s, _, calls = _crypto_setup(tmp_path, monkeypatch, "2027-01-08")
+    P.crypto_watch(s, today="2027-01-25")
+    assert calls == [] and not list(Ledger(s.for_market(P.CRYPTO).ledger_path).events("ranking"))
+    P.crypto_watch(s, today="2027-01-09")
+    assert calls == ["2027-01-08"]
+
+
+def test_crypto_watch_logs_no_list_when_the_data_went_back_in_time(tmp_path, monkeypatch):
+    P, s, data, calls = _crypto_setup(tmp_path, monkeypatch, "2027-01-08")
+    P.crypto_watch(s, today="2027-01-09")
+    data["prices"] = data["prices"][data["prices"]["date"] <= "2027-01-06"]    # a rebuild from fewer files
+    P.crypto_watch(s, today="2027-01-09")
+    assert calls == ["2027-01-08"]
+
+
+def test_crypto_watch_does_not_run_beside_another_heavy_job(tmp_path, monkeypatch):
+    """Two daily runs at once: the second must not log a second crypto list / second set of orders."""
+    from dataclasses import replace
+
+    from ce.config import SETTINGS
+    from ce.jobs import nightly
+    from ce.paper import run as P
+
+    s = replace(SETTINGS, data_dir=tmp_path / "data", reports_dir=tmp_path / "live",
+                ledger_path=tmp_path / "live" / "ledger" / "ledger.jsonl")
+    (s.data_dir / "clean" / P.CRYPTO).mkdir(parents=True)
+    (s.data_dir / "clean" / P.CRYPTO / "prices.parquet").write_text("x")
+    called = []
+    monkeypatch.setattr(P, "crypto_watch", lambda s, today=None: called.append(1) or {})
+    monkeypatch.setattr(nightly, "write_page", lambda s, *a, **k: tmp_path / "today.html")
+    ctx = mp.get_context("fork")
+    ready, release = ctx.Event(), ctx.Event()
+    p = ctx.Process(target=_hold_lock, args=(s.data_dir, ready, release))
+    p.start()
+    try:
+        assert ready.wait(10)
+        out = nightly.daily(s, markets=(), update=False, crypto_watch=True)
+    finally:
+        release.set()
+        p.join()
+    assert called == [] and "another heavy job" in out["markets"][P.CRYPTO]["error"] and not out["ok"]

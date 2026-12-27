@@ -101,7 +101,9 @@ def daily_part(live_dir: Path, s: Settings = SETTINGS, markets=None, update: boo
             lg = Ledger(sm.ledger_path)
             as_of = pd.Timestamp(pd.to_datetime(data["prices"]["date"]).max())
             fresh = (pd.Timestamp(today) - as_of.normalize()).days <= nightly.MAX_LIVE_AGE_DAYS
-            steps[market] = [C.model_step(mid, market, sm, data, as_of, lg, role, fresh, today) for mid, role in act]
+            with nightly.heavy_lock(sm):    # one run at a time: no second list or second set of orders
+                steps[market] = [C.model_step(mid, market, sm, data, as_of, lg, role, fresh, today)
+                                 for mid, role in act]
             v = lg.verify()
             if not v.ok:
                 raise RuntimeError(f"ledger verification failed at line {v.bad_line}: {v.reason}")

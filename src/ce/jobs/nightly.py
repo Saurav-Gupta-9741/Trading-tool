@@ -412,7 +412,8 @@ def daily(s: Settings = SETTINGS, markets=LIVE_MARKETS, update: bool = True, cry
             from ce.paper import run as paper_run
 
             if (s.data_dir / "clean" / paper_run.CRYPTO / "prices.parquet").exists():
-                c = paper_run.crypto_watch(s)
+                with heavy_lock(s):     # one run at a time, as for India and the US
+                    c = paper_run.crypto_watch(s)
                 out["markets"][paper_run.CRYPTO] = {"watch_only": True, "today": c.get("today"),
                                                     "prices_end": c.get("prices_end")}
         except Exception as e:

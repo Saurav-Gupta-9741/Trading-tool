@@ -125,16 +125,23 @@ def crypto_ranking(data: dict, s: Settings, as_of: pd.Timestamp | None = None) -
             "disclaimer": DISCLAIMER}
 
 
-def crypto_watch(s: Settings) -> dict:
+def crypto_watch(s: Settings, today: str | None = None) -> dict:
     """Crypto, WATCH-ONLY: log the model's top 5 for the last day (once), then run the pretend account on it."""
     from ce.data import store
 
     s = s.for_market(CRYPTO)
     data = store.load(CRYPTO)
     ledger = Ledger(s.ledger_path)
+    from ce.jobs.nightly import MAX_LIVE_AGE_DAYS
+
     day = pd.Timestamp(pd.to_datetime(data["prices"]["date"]).max())
     ds = str(day.date())
-    if ranking_for(ledger, ds) is None:
+    now = pd.Timestamp(today or pd.Timestamp.now(tz="UTC").date())
+    fresh = (now.normalize() - day.normalize()).days <= MAX_LIVE_AGE_DAYS
+    done = [str(e["payload"].get("decision_date")) for e in ledger.events("ranking")]
+    # as for India and the US: no list for stale prices (their next open is long past) or for a day older than the
+    # newest list (the data went back in time); fills and exits of earlier orders still run
+    if ranking_for(ledger, ds) is None and fresh and not (done and ds < max(done)):
         r = crypto_ranking(data, s, day)
         if r is not None:
             r["ledger_hash"] = ledger.append("ranking", r)["hash"]
@@ -142,7 +149,7 @@ def crypto_watch(s: Settings) -> dict:
             (s.cards_dir / f"ranked_{ds}.json").write_text(json.dumps(r, indent=1, default=str))
     res = market_step(CRYPTO, s, data, day, ledger, s.cards_dir)
     v = ledger.verify()
-    res.update({"ledger_ok": v.ok, "ledger_lines": v.lines, "prices_end": ds})
+    res.update({"ledger_ok": v.ok, "ledger_lines": v.lines, "prices_end": ds, "stale_data": not fresh})
     if not v.ok:
         raise RuntimeError(f"ledger verification failed at line {v.bad_line}: {v.reason}")
     return res
